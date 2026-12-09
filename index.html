@@ -110,6 +110,10 @@
   .p-chip.on { border-color:#2e7d32; color:#2e7d32; background:#e8f5e9; }
   .p-chip.call { border-color:#1565c0; color:#fff; background:#1565c0; font-weight:700; }
   #screen-elder-standby .p-chip, #screen-elder-call .p-chip { font-size:27px; padding:10px 20px; border-width:3px; }
+  #elderDummyTile { background:#eef3f6; border-radius:12px; padding:6px; }
+  .dummy-frame { background:linear-gradient(160deg,#7d94a8,#4c6377); border-radius:12px; aspect-ratio:16/9; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:6px; }
+  .dummy-frame svg { height:58%; width:auto; opacity:.92; }
+  .dummy-frame .dummy-note { color:#eaf2f8; font-size:19px; }
   #familyMsgLog div { padding:3px 2px; border-bottom:1px solid #eee; word-break:break-all; }
   #elderRemoteWrap { display:flex; flex-wrap:wrap; gap:8px; }
   .elder-tile { flex:1 1 45%; min-width:150px; }
@@ -1059,6 +1063,7 @@
   function partnerListText() { var names = []; for (var k in mediaCalls) if (mediaCalls[k]) names.push(contactLabel(parseInt(k, 10))); return names.join('・'); }
   function refreshElderPartnerText() { if (activeCallCount()) $('elderCallPartner').textContent = partnerListText() + 'と お話し中です'; }
   function addElderTile(n, stream) {
+    hideElderDummy();
     removeElderTile(n);
     var wrap = $('elderRemoteWrap'); if (!wrap) return;
     var tile = document.createElement('div'); tile.className = 'elder-tile'; tile.id = 'elderTile' + n;
@@ -1068,6 +1073,19 @@
     playRemote(v, stream);
   }
   function removeElderTile(n) { var t = $('elderTile' + n); if (t && t.parentNode) t.parentNode.removeChild(t); }
+  // 映像がまだ来ていないときに見せる仮の表示（家族の映像が届いたら消える）
+  function showElderDummy(n) {
+    var wrap = $('elderRemoteWrap'); if (!wrap) return;
+    if (wrap.querySelector('.elder-tile:not(.dummy)')) return;   // 実映像があるときは出さない
+    if ($('elderDummyTile')) return;
+    var tile = document.createElement('div'); tile.className = 'elder-tile'; tile.id = 'elderDummyTile';
+    var lab = document.createElement('div'); lab.className = 'tile-label'; lab.textContent = contactLabel(n || currentPartner || 1);
+    var frame = document.createElement('div'); frame.className = 'dummy-frame';
+    frame.innerHTML = '<svg viewBox="0 0 100 100" aria-hidden="true"><circle cx="50" cy="34" r="16" fill="#eaf2f8"/><path d="M16 88c3-18 16-26 34-26s31 8 34 26z" fill="#eaf2f8"/></svg><div class="dummy-note">カメラの映像を待っています</div>';
+    tile.appendChild(lab); tile.appendChild(frame);
+    wrap.appendChild(tile);
+  }
+  function hideElderDummy() { var t = $('elderDummyTile'); if (t && t.parentNode) t.parentNode.removeChild(t); }
 
   // 音声ミックス：家族同士も声で参加できるよう、おうちが全員の声を混ぜて各家族へ送る (本人の声は本人へ返さない)
   var audioCtx = null, localMixSrc = null, remoteMixSrc = {}, mixDest = {};
@@ -1265,6 +1283,7 @@
   function showElderCallScreen(partnerText) {
     $('elderCallPartner').textContent = partnerText;
     showScreen('screen-elder-call');
+    showElderDummy(currentPartner);
   }
   function endElderCall() {
     callSeq++;
