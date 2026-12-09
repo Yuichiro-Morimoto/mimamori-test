@@ -105,7 +105,16 @@
   #familyElderText { display:none; background:#fff8e1; border:3px solid #f90; border-radius:12px; font-size:26px; font-weight:700; padding:14px; margin:10px 0; word-break:break-all; }
   #familyElderText.interim { opacity:.65; }
   #familyMsgLog { font-size:17px; color:#555; margin:6px 0; }
+  .presence-bar { display:flex; gap:8px; flex-wrap:wrap; margin:10px 0; }
+  .p-chip { border:2px solid #bbb; border-radius:999px; padding:6px 14px; font-size:18px; background:#f5f5f5; color:#888; }
+  .p-chip.on { border-color:#2e7d32; color:#2e7d32; background:#e8f5e9; }
+  .p-chip.call { border-color:#1565c0; color:#fff; background:#1565c0; font-weight:700; }
+  #screen-elder-standby .p-chip, #screen-elder-call .p-chip { font-size:27px; padding:10px 20px; border-width:3px; }
   #familyMsgLog div { padding:3px 2px; border-bottom:1px solid #eee; word-break:break-all; }
+  #elderRemoteWrap { display:flex; flex-wrap:wrap; gap:8px; }
+  .elder-tile { flex:1 1 45%; min-width:150px; }
+  .elder-tile video { width:100%; border-radius:12px; background:#000; display:block; }
+  .elder-tile .tile-label { font-size:20px; font-weight:700; padding:2px 4px; }
   #elderCapNow { color: #fff; font-weight: bold; font-size: clamp(46px, 8.5vw, 88px); line-height: 1.35; margin-top: 8px; word-break: break-all; }
   #elderCapNow.interim { color: #ffe082; }
   #elderLastMsg {
@@ -231,6 +240,7 @@
   <div id="elderClock">--:--</div>
   <div id="elderDate"></div>
   <p id="elderStatus" class="status">じゅんび中…</p>
+  <div id="elderPresence" class="presence-bar"></div>
   <div id="elderLastMsg" class="hidden"></div>
   <button id="btnCallContact1" class="btn btn-family btn-call-contact"><span id="contactName1">連絡先1さんに電話</span></button>
   <button id="btnCallContact2" class="btn btn-family2 btn-call-contact"><span id="contactName2">連絡先2さんに電話</span></button>
@@ -255,9 +265,10 @@
 <!-- ============ 高齢者側：通話画面 ============ -->
 <div id="screen-elder-call" class="screen hidden">
   <div id="elderCallPartner"></div>
+  <div id="elderPresenceCall" class="presence-bar"></div>
   <p id="elderCallStatus" class="status">つないでいます…</p>
   <div class="video-wrap">
-    <video id="elderRemoteVideo" class="remote" autoplay playsinline></video>
+    <div id="elderRemoteWrap"></div>
     <video id="elderLocalVideo" class="self" autoplay playsinline muted></video>
   </div>
   <div class="captions">
@@ -289,6 +300,7 @@
     <button id="btnFamilyHangup" class="btn btn-hangup hidden">切る</button>
   </div>
   <p id="familyStatus" class="status">じゅんび中…</p>
+  <div id="familyPresence" class="presence-bar"></div>
   <div class="video-wrap hidden" id="familyVideoWrap">
     <video id="familyRemoteVideo" class="remote" autoplay playsinline></video>
     <video id="familyLocalVideo" class="self" autoplay playsinline muted></video>
@@ -333,6 +345,8 @@
   var currentPartner = 0;        // 高齢者側：通話・発信中の連絡先番号
   var callingOut = false;        // 発信中（相手の応答待ち）かどうか
   var glareWith = 0;             // 同時発信がぶつかった相手の連絡先番号 (0=なし)
+  var mediaCalls = {};           // 高齢者側：連絡先番号 -> 通話 (おうち中心の複数通話)
+  var pendingOut = 0;            // 高齢者側：発信の応答待ちの連絡先番号
   var localStream = null;
   var recognition = null;
   var micOn = false;
@@ -520,7 +534,8 @@
       if (pendingConns[conn.peer] === conn) delete pendingConns[conn.peer];
       flushDataQueue(conn.peer);
       if (role === 'family' && !mediaCall) setFamilyStatus('つながりました。「でんわをかける」で通話できます。');
-      if (role === 'elder') setElderStatus('つながっています。でんわを待っています。');
+      if (role === 'elder') { setElderStatus('つながっています。でんわを待っています。'); elderPresenceChanged(); }
+      if (role === 'family') renderFamilyPresence();
     });
     conn.on('data', function (data) {
       if (!data || !data.type) return;
@@ -529,6 +544,7 @@
         // 参加者全員の端末に出すため、送り主以外の家族へ中継する
         broadcastDataExcept(conn.peer, { type: data.type, text: data.text || '', final: data.type === 'text' ? true : !!data.final, from: contactFromPeer(conn.peer) });
       }
+      if (role === 'family' && data.type === 'presence') { lastPresence = data.members || {}; renderFamilyPresence(); }
       if (role === 'family' && (data.type === 'text' || data.type === 'caption')) {
         showFamilyMessage(data);
         if (data.type === 'text') setFamilyStatus('文字が届きました');
@@ -549,6 +565,8 @@
     conn.on('close', function () {
       if (dataConns[conn.peer] === conn) delete dataConns[conn.peer];
       if (pendingConns[conn.peer] === conn) delete pendingConns[conn.peer];
+      if (role === 'elder') elderPresenceChanged();
+      if (role === 'family') renderFamilyPresence();
     });
     conn.on('error', function (err) {
       // 失敗した接続が残っていると次の接続を作れなくなるので外す（次回 ensureData で作り直せる）
@@ -660,6 +678,47 @@
       }
     }
     return sent;
+  }
+
+  /* ---------- 参加状況 (プレゼンス) ---------- */
+  function chipHTML(label, state) {
+    var mark = state === 'call' ? '📞 ' : state === 'on' ? '● ' : '○ ';
+    var cls = state === 'call' ? 'p-chip call' : state === 'on' ? 'p-chip on' : 'p-chip';
+    return '<span class="' + cls + '">' + mark + label + '</span>';
+  }
+  function elderPresenceState() {
+    var st = {};
+    for (var n = 1; n <= 3; n++) {
+      if (!names[n]) continue;
+      st[n] = mediaCalls[n] ? 'call' : (dataConns[famPeerId(n)] && dataConns[famPeerId(n)].open ? 'on' : 'off');
+    }
+    return st;
+  }
+  function renderElderPresence() {
+    var st = elderPresenceState();
+    var html = '';
+    for (var n = 1; n <= 3; n++) { if (st[n]) html += chipHTML(contactLabel(n), st[n]); }
+    var a = $('elderPresence'); if (a) a.innerHTML = html;
+    var b = $('elderPresenceCall'); if (b) b.innerHTML = html;
+  }
+  function elderPresenceChanged() {
+    if (role !== 'elder') return;
+    renderElderPresence();
+    broadcastData({ type: 'presence', members: elderPresenceState() });
+  }
+  var lastPresence = null;
+  function renderFamilyPresence() {
+    var bar = $('familyPresence'); if (!bar) return;
+    var elderConn = dataConns[elderPeerId()];
+    var html = chipHTML('おうち', mediaCall ? 'call' : (elderConn && elderConn.open ? 'on' : 'off'));
+    for (var n = 1; n <= 3; n++) {
+      if (!names[n]) continue;
+      var st = 'off';
+      if (n === myContact) st = mediaCall ? 'call' : 'on';
+      else if (lastPresence && lastPresence[n]) st = lastPresence[n];
+      html += chipHTML(contactLabel(n) + (n === myContact ? '（あなた）' : ''), st);
+    }
+    bar.innerHTML = html;
   }
 
   // 送り主以外へ中継する（字幕・文字を参加者全員の端末に出すため）
@@ -794,6 +853,7 @@
   }
 
   function familyShowCallUI(inCall) {
+    renderFamilyPresence();
     $('familyTextPanel').classList.toggle('hidden', !inCall);
     $('familyVideoWrap').classList.toggle('hidden', !inCall);
     $('familyCaptionPanel').classList.toggle('hidden', !inCall);
@@ -978,8 +1038,10 @@
     peer.on('call', function (call) { elderIncoming(call); });
     peer.on('error', function (err) {
       if (err && err.type === 'peer-unavailable' && callingOut) {
-        var n = currentPartner;
-        endElderCall();
+        var n = pendingOut || currentPartner;
+        callingOut = false; pendingOut = 0;
+        if (mediaCalls[n]) { var fc = mediaCalls[n]; delete mediaCalls[n]; if (mediaCall === fc) mediaCall = null; try { fc.close(); } catch (e) {} removeElderTile(n); }
+        if (activeCallCount() === 0) { endElderCall(); }
         setElderStatus(contactLabel(n) + 'は まだ出られないようです。');
         return;
       }
@@ -987,7 +1049,93 @@
     });
     peer.on('disconnected', function () { setElderStatus('接続が切れました。そのまま待っていてください。'); try { peer.reconnect(); } catch (e) {} });
     requestWakeLock();
+    renderElderPresence();
+    setInterval(function () { elderPresenceChanged(); }, 30000);
     getMedia();
+  }
+
+  /* ---------- 高齢者側：複数通話 (おうち中心型) ---------- */
+  function activeCallCount() { var c = 0; for (var k in mediaCalls) if (mediaCalls[k]) c++; return c; }
+  function partnerListText() { var names = []; for (var k in mediaCalls) if (mediaCalls[k]) names.push(contactLabel(parseInt(k, 10))); return names.join('・'); }
+  function refreshElderPartnerText() { if (activeCallCount()) $('elderCallPartner').textContent = partnerListText() + 'と お話し中です'; }
+  function addElderTile(n, stream) {
+    removeElderTile(n);
+    var wrap = $('elderRemoteWrap'); if (!wrap) return;
+    var tile = document.createElement('div'); tile.className = 'elder-tile'; tile.id = 'elderTile' + n;
+    var lab = document.createElement('div'); lab.className = 'tile-label'; lab.textContent = contactLabel(n);
+    var v = document.createElement('video'); v.autoplay = true; v.playsInline = true; try { v.setAttribute('playsinline', ''); } catch (e) {}
+    tile.appendChild(lab); tile.appendChild(v); wrap.appendChild(tile);
+    playRemote(v, stream);
+  }
+  function removeElderTile(n) { var t = $('elderTile' + n); if (t && t.parentNode) t.parentNode.removeChild(t); }
+
+  // 音声ミックス：家族同士も声で参加できるよう、おうちが全員の声を混ぜて各家族へ送る (本人の声は本人へ返さない)
+  var audioCtx = null, localMixSrc = null, remoteMixSrc = {}, mixDest = {};
+  function ensureAudioCtx() {
+    if (audioCtx || !localStream) return;
+    try {
+      audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+      localMixSrc = audioCtx.createMediaStreamSource(localStream);
+    } catch (e) { audioCtx = null; }
+  }
+  function rebuildAudioMix() {
+    if (!audioCtx || !localMixSrc) return;
+    try { localMixSrc.disconnect(); } catch (e) {}
+    for (var k in remoteMixSrc) { try { remoteMixSrc[k].disconnect(); } catch (e) {} }
+    for (var n in mediaCalls) {
+      if (!mediaCalls[n]) continue;
+      if (!mixDest[n]) { try { mixDest[n] = audioCtx.createMediaStreamDestination(); } catch (e) {} }
+      if (!mixDest[n]) continue;
+      try { localMixSrc.connect(mixDest[n]); } catch (e) {}
+      for (var m in remoteMixSrc) {
+        if (String(m) === String(n)) continue;
+        try { remoteMixSrc[m].connect(mixDest[n]); } catch (e) {}
+      }
+      try {
+        var pc = mediaCalls[n].peerConnection;
+        var track = mixDest[n].stream.getAudioTracks()[0];
+        if (pc && track) {
+          var senders = pc.getSenders();
+          for (var i = 0; i < senders.length; i++) {
+            if (senders[i].track && senders[i].track.kind === 'audio') { senders[i].replaceTrack(track).catch(function () {}); break; }
+          }
+        }
+      } catch (e) {}
+    }
+  }
+  function dropAudioMixFor(n) {
+    if (remoteMixSrc[n]) { try { remoteMixSrc[n].disconnect(); } catch (e) {} delete remoteMixSrc[n]; }
+    delete mixDest[n];
+    rebuildAudioMix();
+  }
+  function wireElderCall(n, call) {
+    var ended = false; var gotStream = false;
+    var ringTimer = setTimeout(function () {
+      if (!ended && !gotStream) { ended = true; try { call.close(); } catch (e) {} finishElderCall(n, call); }
+    }, 60000);
+    call.on('stream', function (remote) {
+      gotStream = true; clearTimeout(ringTimer); callingOut = false; pendingOut = 0;
+      addElderTile(n, remote);
+      ensureAudioCtx();
+      if (audioCtx) { try { remoteMixSrc[n] = audioCtx.createMediaStreamSource(remote); } catch (e) {} }
+      rebuildAudioMix();
+      refreshElderPartnerText();
+      elderPresenceChanged();
+      setElderCallStatus('通話中です');
+    });
+    call.on('close', function () { if (!ended) { ended = true; clearTimeout(ringTimer); finishElderCall(n, call); } });
+    call.on('error', function () { if (!ended) { ended = true; clearTimeout(ringTimer); finishElderCall(n, call); } });
+  }
+  function finishElderCall(n, call) {
+    if (mediaCalls[n] !== call) return;
+    delete mediaCalls[n];
+    removeElderTile(n);
+    dropAudioMixFor(n);
+    if (mediaCall === call) mediaCall = null;
+    if (currentPartner === n) currentPartner = 0;
+    elderPresenceChanged();
+    if (activeCallCount() === 0) endElderCall();
+    else { refreshElderPartnerText(); setElderCallStatus(contactLabel(n) + 'が 通話を終えました'); }
   }
 
   // 家族 → 高齢者 への着信（誰からか表示する）
@@ -995,7 +1143,7 @@
     call.on('close', function () {
       if (incomingCall === call) {
         incomingCall = null; incomingFrom = 0;
-        showScreen(backScreen);
+        if (activeCallCount() === 0) showScreen(backScreen);
       }
     });
     // 相手が切っても通知が来ない場合に備え、90秒たった着信画面は自動で戻す
@@ -1003,16 +1151,27 @@
       if (incomingCall === call) {
         incomingCall = null; incomingFrom = 0;
         try { call.close(); } catch (e) {}
-        showScreen(backScreen);
-        resetAnswerButtons();
+        if (activeCallCount() === 0) { showScreen(backScreen); resetAnswerButtons(); }
       }
     }, 90000);
   }
   function elderIncoming(call) {
-    if (mediaCall || incomingCall || callingOut) {
-      if (callingOut && !mediaCall) glareWith = currentPartner || contactFromPeer(call.peer);   // 家族も かけていた (同時発信)
-      try { call.close(); } catch (e) {} return;
-    }   // こちらから発信中は着信と取り違えない
+    var fromN = contactFromPeer(call.peer);
+    if (mediaCalls[fromN]) { try { call.close(); } catch (e) {} return; }        // 同じ人とは二重に繋がない
+    if (activeCallCount() >= 3) { try { call.close(); } catch (e) {} return; }   // 同時は最大3人まで
+    if (callingOut && pendingOut === fromN) {
+      // 同時発信がぶつかったら、かかってきた方に出る (かけ直しはしない)
+      if (mediaCall) { try { mediaCall.close(); } catch (e) {} mediaCall = null; }
+      callingOut = false; pendingOut = 0;
+    } else if (incomingCall) { try { call.close(); } catch (e) {} return; }      // 別の着信を表示中
+    if (activeCallCount() > 0) {
+      // 通話中の追加参加は、画面を切り替えずに自動で受け入れる
+      incomingCall = call; incomingFrom = fromN;
+      call.on('close', function () { if (incomingCall === call) { incomingCall = null; incomingFrom = 0; } });
+      setElderCallStatus(contactLabel(fromN) + 'が 参加します…');
+      setTimeout(function () { if (incomingCall === call) elderAnswer(); }, 1200);
+      return;
+    }
     incomingCall = call;
     watchIncomingClose(call, 'screen-elder-standby');
     incomingFrom = contactFromPeer(call.peer);
@@ -1038,30 +1197,22 @@
       return;
     }
     var call = incomingCall;
-    incomingCall = null;
-    mediaCall = call;
-    currentPartner = incomingFrom;
+    var n = incomingFrom;
+    incomingCall = null; incomingFrom = 0;
+    mediaCalls[n] = call;
+    if (!mediaCall) mediaCall = call;
+    currentPartner = n;
     // 押した瞬間にボタンの表示を変え、通話画面へ先に切り替える（メディア取得の完了を待たない）
     btn.disabled = true;
     btn.textContent = 'つないでいます…';
-    showElderCallScreen(contactLabel(currentPartner) + 'と お話し中です');
+    if (activeCallCount() <= 1) showElderCallScreen(contactLabel(n) + 'と お話し中です');
+    else refreshElderPartnerText();
     setElderCallStatus('つないでいます…');
-    ensureData(famPeerId(currentPartner));
-    var gotStream = false;
-    wireMediaCall(call, function (remote) {
-      gotStream = true;
-      playRemote($('elderRemoteVideo'), remote);
-      setElderCallStatus('通話中です');
-    }, function () { endElderCall(); });
-    setTimeout(function () {
-      if (mediaCall === call && !gotStream) {
-        setElderCallStatus('相手の映像が まだ来ていません。そのまま少し待ってください。');
-      }
-    }, 10000);
+    ensureData(famPeerId(n));
+    wireElderCall(n, call);
     // メディアが準備できていれば付けて応答、間に合わなければ受信専用で応答する。
-    // 応答自体をメディアの成否に依存させない（これが「でる」が無反応だった原因）。
     readyStream(1500).then(function (stream) {
-      if (mediaCall !== call) { resetAnswerButtons(); return; } // その間に通話が終わっている
+      if (mediaCalls[n] !== call) { resetAnswerButtons(); return; } // その間に通話が終わっている
       try {
         if (stream) { call.answer(stream); }
         else {
@@ -1083,30 +1234,32 @@
 
   // 高齢者 → 家族 へ発信（ボタン1つ・確認なし）
   function elderCallContact(n) {
-    if (mediaCall || incomingCall || callingOut) return;
+    if (mediaCalls[n] || incomingCall || pendingOut === n) return;
     if (!peer) { setElderStatus('まだ じゅんびができていません。少し待ってから押してください。'); return; }
-    currentPartner = n;
+    pendingOut = n;
     callingOut = true;   // 押した瞬間から発信中にする (同時着信との競合防止)
+    currentPartner = n;
     ensureData(famPeerId(n));
     // 押した瞬間に通話画面へ切り替える（メディア取得の完了を待たない）
-    showElderCallScreen(contactLabel(n) + 'を 呼んでいます…');
-    setElderCallStatus('じゅんびをしています…');
+    if (activeCallCount() === 0) showElderCallScreen(contactLabel(n) + 'を 呼んでいます…');
+    setElderCallStatus(contactLabel(n) + 'を 呼んでいます…');
     var seq = ++callSeq;
     readyStream(3000).then(function (stream) {
-      if (seq !== callSeq) return; // その間に通話が終わっている
+      if (seq !== callSeq || pendingOut !== n) return; // その間に通話が終わっている
       if (!stream) {
-        endElderCall();
-        setElderStatus('カメラとマイクが使えませんでした。ブラウザの「許可」を確認してください。');
+        callingOut = false; pendingOut = 0;
+        if (activeCallCount() === 0) {
+          endElderCall();
+          setElderStatus('カメラとマイクが使えませんでした。ブラウザの「許可」を確認してください。');
+        }
         return;
       }
-      setElderCallStatus('呼んでいます…');
-      try { mediaCall = peer.call(famPeerId(n), stream); }
-      catch (e) { endElderCall(); setElderStatus('接続で問題が起きました。もう一度お試しください。'); return; }
-      wireMediaCall(mediaCall, function (remote) {
-        playRemote($('elderRemoteVideo'), remote);
-        $('elderCallPartner').textContent = contactLabel(currentPartner) + 'と お話し中です';
-        setElderCallStatus('通話中です');
-      }, function () { endElderCall(); });
+      var call;
+      try { call = peer.call(famPeerId(n), stream); }
+      catch (e) { callingOut = false; pendingOut = 0; setElderCallStatus('接続で問題が起きました。もう一度お試しください。'); return; }
+      mediaCalls[n] = call;
+      if (!mediaCall) mediaCall = call;
+      wireElderCall(n, call);
     });
   }
   function showElderCallScreen(partnerText) {
@@ -1115,11 +1268,15 @@
   }
   function endElderCall() {
     callSeq++;
+    for (var k in mediaCalls) { try { mediaCalls[k].close(); } catch (e) {} }
+    mediaCalls = {};
+    mixDest = {}; remoteMixSrc = {};
     if (mediaCall) { try { mediaCall.close(); } catch (e) {} }
     mediaCall = null;
     callingOut = false;
+    pendingOut = 0;
     currentPartner = 0;
-    $('elderRemoteVideo').srcObject = null;
+    var wrap = $('elderRemoteWrap'); if (wrap) wrap.innerHTML = '';
     // 通話が終わったらテキスト表示をリセットする
     capHistory = [];
     $('elderCapNow').textContent = '（ここに文字が出ます）';
@@ -1128,12 +1285,7 @@
     showScreen('screen-elder-standby');
     setElderStatus('通話が終わりました。まっています。');
     resetAnswerButtons();
-    if (glareWith) {
-      // 同時発信でぶつかった場合は、おうち側から自動でかけ直す (家族側は待つだけ)
-      var gn = glareWith; glareWith = 0;
-      setElderStatus('家族も かけていました。かけ直します…');
-      setTimeout(function () { if (!mediaCall && !callingOut && !incomingCall) elderCallContact(gn); }, 2500);
-    }
+    elderPresenceChanged();
   }
 
   /* ---------- 通話の共通配線 ---------- */
@@ -1153,6 +1305,8 @@
   function cleanupToStart() {
     mediaGen++;   // 取得中のカメラがあっても、完了した時点で捨てる
     try { if (mediaCall) mediaCall.close(); } catch (e) {}
+    for (var mk in mediaCalls) { try { mediaCalls[mk].close(); } catch (e) {} }
+    mediaCalls = {};
     try { if (incomingCall) incomingCall.close(); } catch (e) {}
     for (var k in dataConns) { try { dataConns[k].close(); } catch (e) {} }
     for (var k2 in pendingConns) { try { pendingConns[k2].close(); } catch (e) {} }
