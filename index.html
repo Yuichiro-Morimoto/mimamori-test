@@ -132,21 +132,34 @@
 <!-- ============ スタート画面 ============ -->
 <div id="screen-start" class="screen">
   <h1>みまもりコール</h1>
-  <p class="lead">字幕つきの ビデオでんわ です。<br>おたがいに おなじ「あいことば」を 入れてください。</p>
-  <label class="big" for="roomCode">あいことば</label>
-  <input type="text" id="roomCode" value="mimamori-test-2026" autocomplete="off">
-  <button id="btnStartElder" class="btn btn-elder">高齢者側（うける）</button>
-  <button id="btnStartFamily1" class="btn btn-family">かぞく側（連絡先1）</button>
-  <button id="btnStartFamily2" class="btn btn-family2">かぞく側（連絡先2）</button>
-  <button id="btnStartFamily3" class="btn btn-family">かぞく側（連絡先3）</button>
+  <p class="lead">離れた家族と、顔を見ながら<br>大きな文字で話せる ビデオでんわです。</p>
+  <p class="big" style="text-align:center;">この端末を使うのは？</p>
+  <button id="btnStartElder" class="btn btn-elder">おうちのタブレット<span style="display:block;font-size:19px;font-weight:normal;">家族からの電話を、操作なしで受けます</span></button>
+  <button id="btnFamilyStart" class="btn btn-family">家族のスマホ<span style="display:block;font-size:19px;font-weight:normal;">おうちへ電話をかけます</span></button>
+  <div id="familyPick" class="hidden">
+    <p class="big" style="text-align:center;">あなたは どなたですか？</p>
+    <button id="btnStartFamily1" class="btn btn-family">連絡先1</button>
+    <button id="btnStartFamily2" class="btn btn-family2">連絡先2</button>
+    <button id="btnStartFamily3" class="btn btn-family">連絡先3</button>
+    <p class="lead" style="font-size:18px;">名前がまだ出ていないときは、下の「はじめの設定」から登録できます。</p>
+  </div>
   <p id="startNote" class="status warn hidden"></p>
   <p class="lead" style="font-size:19px;">※ カメラとマイクの 許可が 必要です。「許可する」を 押してください。</p>
 
   <details class="settings-area">
-    <summary>せってい（かぞくが 最初に 1回だけ 設定します）</summary>
+    <summary>家族だけの接続コード（はじめに家族が合わせます）</summary>
     <div class="settings-box">
-      <p class="settings-note">高齢者側の画面に出る「でんわボタン」の名前を設定します。あいことば と 2人の名前を入れて「ほぞんする」を押してください。この端末に保存されます。</p>
-      <label class="big" for="settingsCode">あいことば</label>
+      <p class="settings-note">おうちのタブレットと、家族のスマホに、同じコードを入れてください。分からないときは、家族に聞いてください。</p>
+      <label class="big" for="roomCode">接続コード</label>
+      <input type="text" id="roomCode" value="mimamori-test-2026" autocomplete="off">
+    </div>
+  </details>
+
+  <details class="settings-area">
+    <summary>はじめの設定（家族だけ）</summary>
+    <div class="settings-box">
+      <p class="settings-note">おうちの画面に出る「でんわボタン」の名前を設定します。名前を入れて「ほぞんする」を押してください。設定は この端末に保存されます。おうちと家族の端末で、同じ内容にしてください（ふだんは開かなくて大丈夫です）。</p>
+      <label class="big" for="settingsCode">接続コード</label>
       <input type="text" id="settingsCode" autocomplete="off">
       <label class="big" for="settingsName1">連絡先1 の名前（例：たろう）</label>
       <input type="text" id="settingsName1" autocomplete="off">
@@ -232,7 +245,7 @@
   <div id="familyElderText"></div>
   <div class="panel hidden" id="familyTextPanel">
     <h3>文字で送る</h3>
-    <input type="text" id="familyTextInput" placeholder="例：おくすり 飲んだ？">
+    <input type="text" id="familyTextInput" maxlength="200" placeholder="例：おくすり 飲んだ？">
     <button id="btnSendText" class="btn btn-family">送る</button>
     <p id="familySendResult"></p>
   </div>
@@ -306,9 +319,10 @@
     names[1] = n1; names[2] = n2; names[3] = n3 || '';
   }
   function refreshStartLabels() {
-    $('btnStartFamily1').textContent = 'かぞく側（' + contactLabel(1) + '）';
-    $('btnStartFamily2').textContent = 'かぞく側（' + contactLabel(2) + '）';
-    $('btnStartFamily3').textContent = 'かぞく側（' + contactLabel(3) + '）';
+    $('btnStartFamily1').textContent = contactLabel(1);
+    $('btnStartFamily2').textContent = contactLabel(2);
+    $('btnStartFamily3').textContent = contactLabel(3);
+    $('btnStartFamily3').style.display = names[3] ? '' : 'none';
     $('contactName1').textContent = contactLabel(1) + 'に電話';
     $('contactName2').textContent = contactLabel(2) + 'に電話';
     $('contactName3').textContent = contactLabel(3) + 'に電話';
@@ -335,6 +349,7 @@
   // 待受に入った時点で先に取得しておき（startElder/startFamily から呼ぶ）、
   // 着信応答がメディア取得待ちで止まらないようにするのが要点。
   var mediaPromise = null;
+  var mediaGen = 0;   // カメラ取得の世代 (「もどる」後に遅れて取れたカメラを捨てるため)
   function showMediaHelp() {
     var msg = 'カメラとマイクが使えませんでした。ブラウザの「許可」を押してください。なお、相手の映像を見ることはできます。';
     if (role === 'elder') {
@@ -358,10 +373,17 @@
       return Promise.resolve(null);
     }
     var gum = function (c) { return navigator.mediaDevices.getUserMedia(c); };
+    var gen = mediaGen;
     mediaPromise = gum({ video: true, audio: true })
       .catch(function () { return gum({ video: true, audio: false }); })
       .catch(function () { return gum({ video: false, audio: true }); })
-      .then(function (s) { localStream = s; mediaPromise = null; attachLocalPreview(); return s; })
+      .then(function (s) {
+        if (gen !== mediaGen) {   // 取得中に「もどる」された: カメラはすぐ止めて残さない
+          if (s) { try { s.getTracks().forEach(function (t) { t.stop(); }); } catch (e) {} }
+          return null;
+        }
+        localStream = s; mediaPromise = null; attachLocalPreview(); return s;
+      })
       .catch(function () { mediaPromise = null; showMediaHelp(); return null; });
     return mediaPromise;
   }
@@ -393,6 +415,21 @@
     if (t === 'unavailable-id') return 'その あいことば は ほかの人が使っています。別の あいことば に変えてください。';
     if (t === 'network' || t === 'server-error') return 'インターネットへの接続で問題が起きました。少し待つと自動でつなぎ直します。';
     return '接続で問題が起きました（' + t + '）。少し待ってから もう一度お試しください。';
+  }
+  // 同じIDがまだ解放されていない (再読み込み直後など) ときは、少し待って自動で開き直す
+  function handlePeerError(err, setStatus) {
+    if (err && err.type === 'unavailable-id') {
+      var tries = 0;
+      try { tries = parseInt(sessionStorage.getItem('mimamoriIdRetry') || '0', 10) || 0; } catch (e) {}
+      if (tries < 3) {
+        try { sessionStorage.setItem('mimamoriIdRetry', String(tries + 1)); } catch (e) {}
+        setStatus('つなぎ直しています…そのまま待っていてください。');
+        saveResume();
+        setTimeout(function () { location.reload(); }, 3000);
+        return;
+      }
+    }
+    setStatus(friendlyError(err));
   }
 
   function contactFromPeer(peerId) {
@@ -459,23 +496,33 @@
     wireData(conn);
     return conn;
   }
+  function persistQueue() {
+    try { localStorage.setItem('mimamoriQueue', JSON.stringify(dataQueue)); } catch (e) {}
+  }
   function flushDataQueue(peerId) {
     var q = dataQueue[peerId];
     if (!q || !q.length) return;
     var c = dataConns[peerId];
     if (!c || !c.open) return;
     dataQueue[peerId] = [];
+    persistQueue();
     q.forEach(function (obj) { try { c.send(obj); } catch (e) {} });
   }
   // 接続が開いていなければキューに入れ、開いた瞬間に送る（文字メッセージを無言で落とさないため）。
+  // キューは端末に保存するので、画面を開き直しても未送信分は残る。
   // 戻り値: 'sent'（送信済み） | 'queued'（接続待ちでキュー入り） | 'none'（送る手段なし）
   function sendOrQueueData(peerId, obj) {
     var c = dataConns[peerId];
-    if (c && c.open) { try { c.send(obj); return 'sent'; } catch (e) {} }
+    if (c && c.open) {
+      try { c.send(obj); return 'sent'; }
+      catch (e) { delete dataConns[peerId]; }   // 見かけだけ開いている壊れた接続は外して作り直す
+    }
     var conn = ensureData(peerId);
     if (conn) {
       if (!dataQueue[peerId]) dataQueue[peerId] = [];
       dataQueue[peerId].push(obj);
+      if (dataQueue[peerId].length > 50) dataQueue[peerId].shift();   // キューの上限 (古いものから落とす)
+      persistQueue();
       return 'queued';
     }
     return 'none';
@@ -498,7 +545,7 @@
       var r = document.createElement('div'); r.className = 'kb-row';
       row.split('').forEach(function (ch) {
         var b = document.createElement('button'); b.className = 'kb-key'; b.textContent = ch === '　' ? '␣' : ch;
-        b.onclick = function () { kbText += (ch === '　' ? ' ' : ch); $('elderKbText').textContent = kbText; };
+        b.onclick = function () { if (kbText.length >= 100) return; kbText += (ch === '　' ? ' ' : ch); $('elderKbText').textContent = kbText; };
         r.appendChild(b);
       });
       wrap.appendChild(r);
@@ -509,9 +556,12 @@
     var send = document.createElement('button'); send.className = 'kb-key kb-send'; send.textContent = 'おくる';
     send.onclick = function () {
       if (!kbText) return;
-      if (currentPartner) sendOrQueueData(famPeerId(currentPartner), { type: 'text', text: kbText, final: true });
-      else broadcastData({ type: 'text', text: kbText, final: true });
+      var r;
+      if (currentPartner) r = sendOrQueueData(famPeerId(currentPartner), { type: 'text', text: kbText, final: true });
+      else r = broadcastData({ type: 'text', text: kbText, final: true }) ? 'sent' : 'none';
+      if (r === 'none') { setElderStatus('まだ つながっていません。入力した文字は残っています。'); return; }   // 届いていないのに消さない
       kbText = ''; $('elderKbText').textContent = '';
+      setElderStatus(r === 'sent' ? 'おくりました' : 'つながったら届きます');
     };
     r2.appendChild(del); r2.appendChild(send); wrap.appendChild(r2);
     document.body.appendChild(wrap);
@@ -526,7 +576,9 @@
   function broadcastData(obj) {
     var sent = false;
     for (var k in dataConns) {
-      if (dataConns[k] && dataConns[k].open) { dataConns[k].send(obj); sent = true; }
+      if (dataConns[k] && dataConns[k].open) {
+        try { dataConns[k].send(obj); sent = true; } catch (e) {}   // 1件の失敗で他への送信を止めない
+      }
     }
     return sent;
   }
@@ -585,27 +637,30 @@
   }, 5000);
 
   function startFamily(n) {
+    if (role || peer) return;   // 二重起動ガード (連打しても開始は1回だけ)
+    if (typeof Peer === 'undefined') { var np = $('startNote'); np.textContent = '読み込みに失敗しました。電波のよい場所で、画面を開き直してください。'; np.classList.remove('hidden'); return; }
+    roomCode = $('roomCode').value.trim();
+    if (!roomCode) { var nt = $('startNote'); nt.textContent = '接続コードを入れてください（下の「家族だけの接続コード」から開けます）。'; nt.classList.remove('hidden'); return; }
+    if (!/^[A-Za-z0-9_-]+$/.test(roomCode)) { var nt2 = $('startNote'); nt2.textContent = '接続コードは半角の英数字にしてください（例：sakura2026）。'; nt2.classList.remove('hidden'); return; }
     role = 'family';
     myContact = n;
     saveResume();
-    roomCode = $('roomCode').value.trim();
-    if (!roomCode) { var nt = $('startNote'); nt.textContent = 'あいことばを入れてください。'; nt.classList.remove('hidden'); return; }
-    if (!/^[A-Za-z0-9_-]+$/.test(roomCode)) { var nt2 = $('startNote'); nt2.textContent = 'あいことばは半角の英数字にしてください（例：sakura2026）。'; nt2.classList.remove('hidden'); return; }
     try { localStorage.setItem('mimamoriCode', roomCode); } catch (e) {}
     showScreen('screen-family');
-    $('familyTitle').textContent = names[n] ? (names[n] + 'さんの画面（かぞく側）') : ('かぞく側（連絡先' + n + '）');
+    $('familyTitle').textContent = names[n] ? (names[n] + 'さんの画面') : ('家族の画面（' + n + '人目）');
     initSpeech();
     // Peer はメディア取得を待たずにすぐ作る（メディア取得が固まっても着信を取りこぼさないため）。
     // メディアは並行して先読みし、取れたらプレビューに載る。
     peer = new Peer(famPeerId(n));
     peer.on('open', function () {
       reconnectFails = 0;
+      try { sessionStorage.removeItem('mimamoriIdRetry'); } catch (e) {}
       setFamilyStatus('じゅんびができました。おうちにつないでいます…');
       ensureData(elderPeerId());
     });
     peer.on('connection', function (conn) { wireData(conn); });
     peer.on('call', function (call) { familyIncoming(call); });
-    peer.on('error', function (err) { setFamilyStatus(friendlyError(err)); });
+    peer.on('error', function (err) { handlePeerError(err, setFamilyStatus); });
     peer.on('disconnected', function () { setFamilyStatus('接続が切れました。自動でつなぎ直しています…'); try { peer.reconnect(); } catch (e) {} });
     getMedia();
   }
@@ -649,6 +704,13 @@
     if (mediaCall) { try { mediaCall.close(); } catch (e) {} }
     mediaCall = null;
     callingOut = false;
+    // 通話が終わったら字幕マイクも必ず止める (切った後の声が おうちに届かないように)
+    if (micOn) {
+      micOn = false;
+      try { if (recognition) recognition.stop(); } catch (e) {}
+      $('btnMicToggle').textContent = '字幕マイク：オフ';
+      $('familyCapStatus').textContent = '字幕マイクはオフです。';
+    }
     $('familyRemoteVideo').srcObject = null;
     familyShowCallUI(false);
     if (!showScreenIs('screen-family-incoming')) showScreen('screen-family');
@@ -658,7 +720,7 @@
 
   // おうち → 家族 への着信
   function familyIncoming(call) {
-    if (mediaCall || incomingCall) { try { call.close(); } catch (e) {} return; }
+    if (mediaCall || incomingCall || callingOut) { try { call.close(); } catch (e) {} return; }   // こちらから発信中は着信と取り違えない
     incomingCall = call;
     watchIncomingClose(call, 'screen-family');
     showScreen('screen-family-incoming');
@@ -729,11 +791,12 @@
         if (event.results[i].isFinal) finalText += event.results[i][0].transcript;
         else interim += event.results[i][0].transcript;
       }
+      if (!mediaCall) return;   // 通話中だけ字幕を送る (通話後に声が届く事故を防ぐ)
       if (finalText) {
-        sendDataTo(elderPeerId(), { type: 'caption', text: finalText, final: true });
+        sendOrQueueData(elderPeerId(), { type: 'caption', text: finalText, final: true });
         $('familyCapPreview').textContent = myLabel() + '：' + finalText;
       } else if (interim) {
-        sendDataTo(elderPeerId(), { type: 'caption', text: interim, final: false });
+        sendOrQueueData(elderPeerId(), { type: 'caption', text: interim, final: false });
         $('familyCapPreview').textContent = myLabel() + '：' + interim;
       }
     };
@@ -764,17 +827,20 @@
      高齢者側
   ================================================== */
   function startElder() {
+    if (role || peer) return;   // 二重起動ガード
+    if (typeof Peer === 'undefined') { var np = $('startNote'); np.textContent = '読み込みに失敗しました。電波のよい場所で、画面を開き直してください。'; np.classList.remove('hidden'); return; }
+    roomCode = $('roomCode').value.trim();
+    if (!roomCode) { var nt = $('startNote'); nt.textContent = '接続コードを入れてください（下の「家族だけの接続コード」から開けます）。'; nt.classList.remove('hidden'); return; }
+    if (!/^[A-Za-z0-9_-]+$/.test(roomCode)) { var nt2 = $('startNote'); nt2.textContent = '接続コードは半角の英数字にしてください（例：sakura2026）。おうちと家族で同じコードにしてください。'; nt2.classList.remove('hidden'); return; }
     role = 'elder';
     saveResume();
-    roomCode = $('roomCode').value.trim();
-    if (!roomCode) { var nt = $('startNote'); nt.textContent = 'あいことばを入れてください。'; nt.classList.remove('hidden'); return; }
     try { localStorage.setItem('mimamoriCode', roomCode); } catch (e) {}
     refreshStartLabels();
     showScreen('screen-elder-standby');
     // Peer はメディア取得を待たずにすぐ作る（着信ハンドラの登録をメディアに依存させない）。
     // メディアは待受に入ったこの時点で先読みする（ボタンタップ＝ユーザージェスチャの直後なので許可を取りやすい）。
     peer = new Peer(elderPeerId());
-    peer.on('open', function () { reconnectFails = 0; setElderStatus('まっています。でんわを待っています。'); });
+    peer.on('open', function () { reconnectFails = 0; try { sessionStorage.removeItem('mimamoriIdRetry'); } catch (e) {} setElderStatus('まっています。でんわを待っています。'); });
     peer.on('connection', function (conn) { wireData(conn); });
     peer.on('call', function (call) { elderIncoming(call); });
     peer.on('error', function (err) {
@@ -784,7 +850,7 @@
         setElderStatus(contactLabel(n) + 'は まだ出られないようです。');
         return;
       }
-      setElderStatus(friendlyError(err));
+      handlePeerError(err, setElderStatus);
     });
     peer.on('disconnected', function () { setElderStatus('接続が切れました。そのまま待っていてください。'); try { peer.reconnect(); } catch (e) {} });
     getMedia();
@@ -798,9 +864,18 @@
         showScreen(backScreen);
       }
     });
+    // 相手が切っても通知が来ない場合に備え、90秒たった着信画面は自動で戻す
+    setTimeout(function () {
+      if (incomingCall === call) {
+        incomingCall = null; incomingFrom = 0;
+        try { call.close(); } catch (e) {}
+        showScreen(backScreen);
+        resetAnswerButtons();
+      }
+    }, 90000);
   }
   function elderIncoming(call) {
-    if (mediaCall || incomingCall) { try { call.close(); } catch (e) {} return; }
+    if (mediaCall || incomingCall || callingOut) { try { call.close(); } catch (e) {} return; }   // こちらから発信中は着信と取り違えない
     incomingCall = call;
     watchIncomingClose(call, 'screen-elder-standby');
     incomingFrom = contactFromPeer(call.peer);
@@ -874,6 +949,7 @@
     if (mediaCall || incomingCall || callingOut) return;
     if (!peer) { setElderStatus('まだ じゅんびができていません。少し待ってから押してください。'); return; }
     currentPartner = n;
+    callingOut = true;   // 押した瞬間から発信中にする (同時着信との競合防止)
     ensureData(famPeerId(n));
     // 押した瞬間に通話画面へ切り替える（メディア取得の完了を待たない）
     showElderCallScreen(contactLabel(n) + 'を 呼んでいます…');
@@ -886,7 +962,6 @@
         setElderStatus('カメラとマイクが使えませんでした。ブラウザの「許可」を確認してください。');
         return;
       }
-      callingOut = true;
       setElderCallStatus('呼んでいます…');
       try { mediaCall = peer.call(famPeerId(n), stream); }
       catch (e) { endElderCall(); setElderStatus('接続で問題が起きました。もう一度お試しください。'); return; }
@@ -921,13 +996,19 @@
   /* ---------- 通話の共通配線 ---------- */
   function wireMediaCall(call, onStream, onEnd) {
     var ended = false;
-    call.on('stream', function (remote) { callingOut = false; onStream(remote); });
-    call.on('close', function () { if (!ended) { ended = true; onEnd(); } });
-    call.on('error', function () { if (!ended) { ended = true; onEnd(); } });
+    var gotStream = false;
+    // 呼び出しが60秒つながらなければ自動で終わらせる (「呼んでいます」のまま固まらないように)
+    var ringTimer = setTimeout(function () {
+      if (!ended && !gotStream) { ended = true; try { call.close(); } catch (e) {} onEnd(); }
+    }, 60000);
+    call.on('stream', function (remote) { gotStream = true; clearTimeout(ringTimer); callingOut = false; onStream(remote); });
+    call.on('close', function () { if (!ended) { ended = true; clearTimeout(ringTimer); onEnd(); } });
+    call.on('error', function () { if (!ended) { ended = true; clearTimeout(ringTimer); onEnd(); } });
   }
 
   /* ---------- 画面遷移・ボタン ---------- */
   function cleanupToStart() {
+    mediaGen++;   // 取得中のカメラがあっても、完了した時点で捨てる
     try { if (mediaCall) mediaCall.close(); } catch (e) {}
     try { if (incomingCall) incomingCall.close(); } catch (e) {}
     for (var k in dataConns) { try { dataConns[k].close(); } catch (e) {} }
@@ -935,7 +1016,14 @@
     dataConns = {};
     pendingConns = {};
     dataQueue = {};
+    persistQueue();
     mediaPromise = null;
+    // 家族側の通話用UIと入力を通常状態へ戻す (次回開始時に前の画面が残らないように)
+    familyShowCallUI(false);
+    $('familyTextInput').value = '';
+    $('familySendResult').textContent = '';
+    $('familyElderText').style.display = 'none';
+    kbText = ''; var kbt = $('elderKbText'); if (kbt) kbt.textContent = '';
     resetAnswerButtons();
     try { if (peer) peer.destroy(); } catch (e) {}
     peer = null; mediaCall = null; incomingCall = null;
@@ -947,15 +1035,23 @@
     showScreen('screen-start');
   }
 
+  $('btnFamilyStart').addEventListener('click', function () {
+    $('familyPick').classList.remove('hidden');
+    $('btnFamilyStart').classList.add('hidden');
+  });
   $('btnStartFamily1').addEventListener('click', function () { startFamily(1); });
   $('btnStartFamily2').addEventListener('click', function () { startFamily(2); });
   $('btnStartFamily3').addEventListener('click', function () { startFamily(3); });
   $('btnStartElder').addEventListener('click', startElder);
   $('btnSaveSettings').addEventListener('click', function () {
     var code = $('settingsCode').value.trim();
-    var n1 = $('settingsName1').value.trim();
-    var n2 = $('settingsName2').value.trim();
-    var n3 = $('settingsName3').value.trim();
+    var n1 = $('settingsName1').value.trim().slice(0, 10);
+    var n2 = $('settingsName2').value.trim().slice(0, 10);
+    var n3 = $('settingsName3').value.trim().slice(0, 10);
+    if (code && !/^[A-Za-z0-9_-]+$/.test(code)) {
+      $('settingsSaved').textContent = '接続コードは半角の英数字にしてください（例：sakura2026）。ほぞんできませんでした。';
+      return;
+    }
     if (code) $('roomCode').value = code;
     saveSettings(code || $('roomCode').value.trim(), n1, n2, n3);
     try { localStorage.setItem('mimamoriKeyboard', $('settingsKeyboard').checked ? '1' : '0'); } catch (e) {}
@@ -996,10 +1092,15 @@
   document.querySelectorAll('.js-reaction').forEach(function (b) {
     b.addEventListener('click', function () {
       var t = b.getAttribute('data-text');
-      if (currentPartner) sendOrQueueData(famPeerId(currentPartner), { type: 'text', text: t, final: true });
-      else broadcastData({ type: 'text', text: t, final: true });
-      setElderStatus('「' + t + '」をおくりました');
-      var cs = $('elderCallStatus'); if (cs && !$('screen-elder-call').classList.contains('hidden')) cs.textContent = '「' + t + '」をおくりました';
+      var r;
+      if (currentPartner) r = sendOrQueueData(famPeerId(currentPartner), { type: 'text', text: t, final: true });
+      else r = broadcastData({ type: 'text', text: t, final: true }) ? 'sent' : 'none';
+      // 実際に届く状態かどうかで文言を変える (届いていないのに「おくりました」と言わない)
+      var msg = r === 'sent' ? ('「' + t + '」をおくりました')
+              : r === 'queued' ? ('「' + t + '」は、つながったら届きます')
+              : 'まだ つながっていません。家族の画面が開くと押せるようになります';
+      setElderStatus(msg);
+      var cs = $('elderCallStatus'); if (cs && !$('screen-elder-call').classList.contains('hidden')) cs.textContent = msg;
     });
   });
   $('btnAnswer').addEventListener('click', elderAnswer);
@@ -1014,6 +1115,7 @@
       vids[vi].playsInline = true;
       try { vids[vi].setAttribute('playsinline', ''); } catch (e) {}
     }
+    try { var savedQ = JSON.parse(localStorage.getItem('mimamoriQueue') || 'null'); if (savedQ) dataQueue = savedQ; } catch (e) {}
     var storedCode = loadSettings();
     var paramCode = urlParam('code');
     var initialCode = paramCode || storedCode || 'mimamori-test-2026';
