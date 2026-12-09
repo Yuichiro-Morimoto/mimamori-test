@@ -191,6 +191,10 @@
 <!-- ============ 家族側：メイン画面 ============ -->
 <div id="screen-family" class="screen hidden">
   <h2 id="familyTitle">かぞく側</h2>
+  <div class="row">
+    <button id="btnCall" class="btn btn-family">でんわをかける</button>
+    <button id="btnFamilyHangup" class="btn btn-hangup hidden">切る</button>
+  </div>
   <p id="familyStatus" class="status">じゅんび中…</p>
   <div class="video-wrap hidden" id="familyVideoWrap">
     <video id="familyRemoteVideo" class="remote" autoplay playsinline></video>
@@ -200,17 +204,7 @@
     <h3>文字で送る</h3>
     <input type="text" id="familyTextInput" placeholder="例：おくすり 飲んだ？">
     <button id="btnSendText" class="btn btn-family">送る</button>
-    <div class="row" style="flex-wrap:wrap;gap:6px;">
-      <button class="btn quick-text" data-text="あと3分で着きます">あと3分で着きます</button>
-      <button class="btn quick-text" data-text="あと10分で着きます">あと10分で着きます</button>
-      <button class="btn quick-text" data-text="今日は行けません">今日は行けません</button>
-      <button class="btn quick-text" data-text="元気ですか？">元気ですか？</button>
-    </div>
     <p id="familySendResult"></p>
-  </div>
-  <div class="row">
-    <button id="btnCall" class="btn btn-family">でんわをかける</button>
-    <button id="btnFamilyHangup" class="btn btn-hangup hidden">切る</button>
   </div>
   <label class="toggle"><input type="checkbox" id="familyAutoAnswer"> おうちからの電話に 自動で出る</label>
 
@@ -874,9 +868,6 @@
     }
   });
   $('btnMicToggle').addEventListener('click', toggleMic);
-  Array.prototype.forEach.call(document.querySelectorAll('.quick-text'), function (b) {
-    b.addEventListener('click', function () { $('familyTextInput').value = b.getAttribute('data-text'); $('btnSendText').click(); });
-  });
   $('btnCallContact1').addEventListener('click', function () { elderCallContact(1); });
   $('btnCallContact2').addEventListener('click', function () { elderCallContact(2); });
   $('btnAnswer').addEventListener('click', elderAnswer);
