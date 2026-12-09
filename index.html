@@ -87,6 +87,12 @@
   .captions { background: #111; border-radius: 12px; padding: 18px; margin: 14px 0; min-height: 200px; }
   #elderCapPrev { color: #bbb; font-size: 30px; line-height: 1.5; }
   #elderCapPrev div { border-bottom: 1px solid #333; padding: 4px 0; }
+  #elderKeyboard { background:#fff; border-radius:14px; padding:10px; margin-top:10px; }
+  #elderKbText { font-size:30px; font-weight:700; min-height:44px; border:2px solid #333; border-radius:10px; padding:6px 10px; margin-bottom:8px; word-break:break-all; }
+  .kb-row { display:flex; gap:6px; margin-bottom:6px; }
+  .kb-key { flex:1; font-size:26px; font-weight:700; padding:12px 0; border:2px solid #333; border-radius:10px; background:#eef4ff; }
+  .kb-key.kb-send { background:#0a7; color:#fff; border-color:#0a7; }
+  .kb-key.kb-del { background:#ffe9e9; }
   #elderCapNow { color: #fff; font-weight: bold; font-size: clamp(46px, 8.5vw, 88px); line-height: 1.35; margin-top: 8px; word-break: break-all; }
   #elderCapNow.interim { color: #ffe082; }
   #elderLastMsg {
@@ -126,6 +132,7 @@
   <button id="btnStartElder" class="btn btn-elder">高齢者側（うける）</button>
   <button id="btnStartFamily1" class="btn btn-family">かぞく側（連絡先1）</button>
   <button id="btnStartFamily2" class="btn btn-family2">かぞく側（連絡先2）</button>
+  <button id="btnStartFamily3" class="btn btn-family">かぞく側（連絡先3）</button>
   <p id="startNote" class="status warn hidden"></p>
   <p class="lead" style="font-size:19px;">※ カメラとマイクの 許可が 必要です。「許可する」を 押してください。</p>
 
@@ -139,6 +146,9 @@
       <input type="text" id="settingsName1" autocomplete="off">
       <label class="big" for="settingsName2">連絡先2 の名前（例：はなこ）</label>
       <input type="text" id="settingsName2" autocomplete="off">
+      <label class="big" for="settingsName3">連絡先3 の名前（任意）</label>
+      <input type="text" id="settingsName3" autocomplete="off">
+      <label class="big"><input type="checkbox" id="settingsKeyboard" style="width:26px;height:26px;vertical-align:middle"> 高齢者側にキーボードを表示する（ふだんはOFF）</label>
       <button id="btnSaveSettings" class="btn btn-family">ほぞんする</button>
       <p id="settingsSaved" class="settings-note"></p>
     </div>
@@ -153,6 +163,8 @@
   <div id="elderLastMsg" class="hidden"></div>
   <button id="btnCallContact1" class="btn btn-family btn-call-contact"><span id="contactName1">連絡先1さんに電話</span></button>
   <button id="btnCallContact2" class="btn btn-family2 btn-call-contact"><span id="contactName2">連絡先2さんに電話</span></button>
+  <button id="btnCallContact3" class="btn btn-family btn-call-contact"><span id="contactName3">連絡先3さんに電話</span></button>
+  <div id="elderKbSlotStandby"></div>
   <label class="toggle"><input type="checkbox" id="autoAnswer" checked> でんわが来たら 自動で出る</label>
   <button id="btnElderBack" class="btn btn-small">もどる</button>
 </div>
@@ -178,6 +190,7 @@
     <div id="elderCapNow">（かぞくの声が ここに 大きく 出ます）</div>
   </div>
   <button id="btnElderHangup" class="btn btn-hangup">でんわを切る</button>
+  <div id="elderKbSlotCall"></div>
 </div>
 
 <!-- ============ 家族側：着信画面 ============ -->
@@ -261,22 +274,28 @@
     try {
       names[1] = localStorage.getItem('mimamoriName1') || 'T';
       names[2] = localStorage.getItem('mimamoriName2') || 'N';
+      names[3] = localStorage.getItem('mimamoriName3') || '';
+      kbEnabled = localStorage.getItem('mimamoriKeyboard') === '1';
       return localStorage.getItem('mimamoriCode') || '';
     } catch (e) { return ''; }
   }
-  function saveSettings(code, n1, n2) {
+  function saveSettings(code, n1, n2, n3) {
     try {
       localStorage.setItem('mimamoriCode', code);
       localStorage.setItem('mimamoriName1', n1);
       localStorage.setItem('mimamoriName2', n2);
+      localStorage.setItem('mimamoriName3', n3 || '');
     } catch (e) {}
-    names[1] = n1; names[2] = n2;
+    names[1] = n1; names[2] = n2; names[3] = n3 || '';
   }
   function refreshStartLabels() {
     $('btnStartFamily1').textContent = 'かぞく側（' + contactLabel(1) + '）';
     $('btnStartFamily2').textContent = 'かぞく側（' + contactLabel(2) + '）';
+    $('btnStartFamily3').textContent = 'かぞく側（' + contactLabel(3) + '）';
     $('contactName1').textContent = contactLabel(1) + 'に電話';
     $('contactName2').textContent = contactLabel(2) + 'に電話';
+    $('contactName3').textContent = contactLabel(3) + 'に電話';
+    $('btnCallContact3').style.display = names[3] ? '' : 'none';
   }
 
   /* ---------- URLパラメータ ---------- */
@@ -360,6 +379,7 @@
   }
 
   function contactFromPeer(peerId) {
+    if (/\-fam3$/.test(peerId || '')) return 3;
     if (/\-fam2$/.test(peerId || '')) return 2;
     if (/\-fam1$/.test(peerId || '')) return 1;
     return currentPartner || incomingFrom || 1;
@@ -441,6 +461,44 @@
     var c = dataConns[peerId];
     if (c && c.open) { c.send(obj); return true; }
     return false;
+  }
+  /* ---------- 高齢者側キーボード (設定でONのときだけ) ---------- */
+  var kbEnabled = false;
+  var kbText = '';
+  function buildKeyboard() {
+    if ($('elderKeyboard')) return;
+    var rows = ['あいうえお', 'かきくけこ', 'さしすせそ', 'たちつてと', 'なにぬねの', 'はひふへほ', 'まみむめも', 'や　ゆ　よ', 'らりるれろ', 'わをんー！？'];
+    var wrap = document.createElement('div'); wrap.id = 'elderKeyboard'; wrap.className = 'hidden';
+    var disp = document.createElement('div'); disp.id = 'elderKbText'; disp.textContent = '';
+    wrap.appendChild(disp);
+    rows.forEach(function (row) {
+      var r = document.createElement('div'); r.className = 'kb-row';
+      row.split('').forEach(function (ch) {
+        var b = document.createElement('button'); b.className = 'kb-key'; b.textContent = ch === '　' ? '␣' : ch;
+        b.onclick = function () { if (ch !== '　') kbText += ch; $('elderKbText').textContent = kbText; };
+        r.appendChild(b);
+      });
+      wrap.appendChild(r);
+    });
+    var r2 = document.createElement('div'); r2.className = 'kb-row';
+    var del = document.createElement('button'); del.className = 'kb-key kb-del'; del.textContent = 'けす';
+    del.onclick = function () { kbText = kbText.slice(0, -1); $('elderKbText').textContent = kbText; };
+    var send = document.createElement('button'); send.className = 'kb-key kb-send'; send.textContent = 'おくる';
+    send.onclick = function () {
+      if (!kbText) return;
+      broadcastData({ type: 'text', text: kbText, final: true });
+      if (currentPartner) sendOrQueueData(famPeerId(currentPartner), { type: 'text', text: kbText, final: true });
+      kbText = ''; $('elderKbText').textContent = '';
+    };
+    r2.appendChild(del); r2.appendChild(send); wrap.appendChild(r2);
+    document.body.appendChild(wrap);
+    setInterval(function () {
+      if (!kbEnabled) { wrap.classList.add('hidden'); return; }
+      var slot = !$('screen-elder-call').classList.contains('hidden') ? $('elderKbSlotCall')
+               : !$('screen-elder-standby').classList.contains('hidden') ? $('elderKbSlotStandby') : null;
+      if (slot) { if (wrap.parentNode !== slot) slot.appendChild(wrap); wrap.classList.remove('hidden'); }
+      else wrap.classList.add('hidden');
+    }, 600);
   }
   function broadcastData(obj) {
     var sent = false;
@@ -790,6 +848,11 @@
     callingOut = false;
     currentPartner = 0;
     $('elderRemoteVideo').srcObject = null;
+    // 通話が終わったらテキスト表示をリセットする
+    capHistory = [];
+    $('elderCapNow').textContent = '（ここに文字が出ます）';
+    $('elderCapPrev').innerHTML = '';
+    var lm = $('elderLastMsg'); lm.textContent = ''; lm.classList.add('hidden');
     showScreen('screen-elder-standby');
     setElderStatus('通話が終わりました。まっています。');
     resetAnswerButtons();
@@ -824,13 +887,17 @@
 
   $('btnStartFamily1').addEventListener('click', function () { startFamily(1); });
   $('btnStartFamily2').addEventListener('click', function () { startFamily(2); });
+  $('btnStartFamily3').addEventListener('click', function () { startFamily(3); });
   $('btnStartElder').addEventListener('click', startElder);
   $('btnSaveSettings').addEventListener('click', function () {
     var code = $('settingsCode').value.trim();
     var n1 = $('settingsName1').value.trim();
     var n2 = $('settingsName2').value.trim();
+    var n3 = $('settingsName3').value.trim();
     if (code) $('roomCode').value = code;
-    saveSettings(code || $('roomCode').value.trim(), n1, n2);
+    saveSettings(code || $('roomCode').value.trim(), n1, n2, n3);
+    try { localStorage.setItem('mimamoriKeyboard', $('settingsKeyboard').checked ? '1' : '0'); } catch (e) {}
+    kbEnabled = $('settingsKeyboard').checked;
     refreshStartLabels();
     $('settingsSaved').textContent = 'ほぞんしました。この端末では次から この名前が出ます。';
   });
@@ -862,6 +929,7 @@
   $('btnMicToggle').addEventListener('click', toggleMic);
   $('btnCallContact1').addEventListener('click', function () { elderCallContact(1); });
   $('btnCallContact2').addEventListener('click', function () { elderCallContact(2); });
+  $('btnCallContact3').addEventListener('click', function () { elderCallContact(3); });
   $('btnAnswer').addEventListener('click', elderAnswer);
   $('btnDecline').addEventListener('click', elderDecline);
   $('btnElderHangup').addEventListener('click', function () { if (mediaCall) mediaCall.close(); endElderCall(); });
@@ -881,9 +949,12 @@
     $('settingsCode').value = initialCode;
     $('settingsName1').value = names[1];
     $('settingsName2').value = names[2];
+    $('settingsName3').value = names[3] || '';
+    try { $('settingsKeyboard').checked = localStorage.getItem('mimamoriKeyboard') === '1'; } catch (e) {}
+    buildKeyboard();
     refreshStartLabels();
     var contactParam = urlParam('contact');
-    if (contactParam === '1' || contactParam === '2') {
+    if (contactParam === '1' || contactParam === '2' || contactParam === '3') {
       // 家族それぞれのブックマーク用：開いたら その連絡先として すぐ始める
       startFamily(parseInt(contactParam, 10));
     }
