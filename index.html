@@ -103,6 +103,9 @@
   #screen-elder-standby, #screen-elder-call { max-width: 1180px; margin: 0 auto; }
   #btnCall { font-size: 30px; padding: 22px 0; }
   #familyElderText { display:none; background:#fff8e1; border:3px solid #f90; border-radius:12px; font-size:26px; font-weight:700; padding:14px; margin:10px 0; word-break:break-all; }
+  #familyElderText.interim { opacity:.65; }
+  #familyMsgLog { font-size:17px; color:#555; margin:6px 0; }
+  #familyMsgLog div { padding:3px 2px; border-bottom:1px solid #eee; word-break:break-all; }
   #elderCapNow { color: #fff; font-weight: bold; font-size: clamp(46px, 8.5vw, 88px); line-height: 1.35; margin-top: 8px; word-break: break-all; }
   #elderCapNow.interim { color: #ffe082; }
   #elderLastMsg {
@@ -291,6 +294,7 @@
     <video id="familyLocalVideo" class="self" autoplay playsinline muted></video>
   </div>
   <div id="familyElderText"></div>
+  <div id="familyMsgLog"></div>
   <div class="panel hidden" id="familyTextPanel">
     <h3>文字で送る</h3>
     <input type="text" id="familyTextInput" maxlength="200" placeholder="例：おくすり 飲んだ？">
@@ -521,12 +525,12 @@
       if (!data || !data.type) return;
       if (role === 'elder' && (data.type === 'caption' || data.type === 'text')) {
         showElderCaption(data.text || '', data.type === 'text' ? true : !!data.final, contactLabel(contactFromPeer(conn.peer)));
+        // 参加者全員の端末に出すため、送り主以外の家族へ中継する
+        broadcastDataExcept(conn.peer, { type: data.type, text: data.text || '', final: data.type === 'text' ? true : !!data.final, from: contactFromPeer(conn.peer) });
       }
-      if (role === 'family' && data.type === 'text') {
-        var et = $('familyElderText');
-        et.textContent = 'おうち：' + (data.text || '');
-        et.style.display = 'block';
-        setFamilyStatus('おうちから文字が届きました');
+      if (role === 'family' && (data.type === 'text' || data.type === 'caption')) {
+        showFamilyMessage(data);
+        if (data.type === 'text') setFamilyStatus('文字が届きました');
       }
       if (data.type === 'declined') {
         // 相手が「いまは出ない」を押した
@@ -632,9 +636,7 @@
     var send = document.createElement('button'); send.className = 'kb-key kb-send'; send.textContent = 'おくる';
     send.onclick = function () {
       if (!kbText) return;
-      var r;
-      if (currentPartner) r = sendOrQueueData(famPeerId(currentPartner), { type: 'text', text: kbText, final: true });
-      else r = broadcastData({ type: 'text', text: kbText, final: true }) ? 'sent' : 'none';
+      var r = elderSendTextAll({ type: 'text', text: kbText, final: true, from: 0 });
       if (r === 'none') { setElderStatus('まだ つながっていません。入力した文字は残っています。'); return; }   // 届いていないのに消さない
       kbText = ''; $('elderKbText').textContent = '';
       setElderStatus(r === 'sent' ? 'おくりました' : 'つながったら届きます');
@@ -657,6 +659,46 @@
       }
     }
     return sent;
+  }
+
+  // 送り主以外へ中継する（字幕・文字を参加者全員の端末に出すため）
+  function broadcastDataExcept(exceptPeerId, obj) {
+    var sent = false;
+    for (var k in dataConns) {
+      if (k === exceptPeerId) continue;
+      if (dataConns[k] && dataConns[k].open) {
+        try { dataConns[k].send(obj); sent = true; } catch (e) {}
+      }
+    }
+    return sent;
+  }
+  // 高齢者側から全家族へ送る（通話相手にはキュー対応、他の家族には直接中継）
+  function elderSendTextAll(obj) {
+    var r = 'none';
+    if (currentPartner) r = sendOrQueueData(famPeerId(currentPartner), obj);
+    var others = broadcastDataExcept(currentPartner ? famPeerId(currentPartner) : null, obj);
+    if (r === 'none' && others) r = 'sent';
+    return r;
+  }
+
+  /* ---------- 家族側：みんなの字幕・文字の表示（通常サイズ） ---------- */
+  var familyMsgHistory = [];
+  function showFamilyMessage(data) {
+    var label = data.from ? contactLabel(data.from) : 'おうち';
+    var line = label + '：' + (data.text || '');
+    var et = $('familyElderText');
+    if (data.type === 'caption' && data.final === false) {
+      et.textContent = line; et.style.display = 'block'; et.classList.add('interim');
+      return;
+    }
+    et.classList.remove('interim');
+    if (et.textContent && !et.classList.contains('hidden')) {
+      familyMsgHistory.push(et.textContent);
+      if (familyMsgHistory.length > 3) familyMsgHistory.shift();
+      var log = $('familyMsgLog'); log.innerHTML = '';
+      familyMsgHistory.forEach(function (l) { var d = document.createElement('div'); d.textContent = l; log.appendChild(d); });
+    }
+    et.textContent = line; et.style.display = 'block';
   }
 
   /* ---------- 高齢者側：字幕表示 ---------- */
@@ -882,10 +924,10 @@
       }
       if (!mediaCall) return;   // 通話中だけ字幕を送る (通話後に声が届く事故を防ぐ)
       if (finalText) {
-        sendOrQueueData(elderPeerId(), { type: 'caption', text: finalText, final: true });
+        sendOrQueueData(elderPeerId(), { type: 'caption', text: finalText, final: true, from: myContact });
         $('familyCapPreview').textContent = myLabel() + '：' + finalText;
       } else if (interim) {
-        sendDataTo(elderPeerId(), { type: 'caption', text: interim, final: false });   // 途中経過はキューに入れない (復帰時に古い字幕が流れる・本命の文字を押し出すため)
+        sendDataTo(elderPeerId(), { type: 'caption', text: interim, final: false, from: myContact });   // 途中経過はキューに入れない (復帰時に古い字幕が流れる・本命の文字を押し出すため)
         $('familyCapPreview').textContent = myLabel() + '：' + interim;
       }
     };
@@ -1188,14 +1230,16 @@
   $('btnSendText').addEventListener('click', function () {
     var v = $('familyTextInput').value.trim();
     if (!v) return;
-    var r = sendOrQueueData(elderPeerId(), { type: 'text', text: v });
+    var r = sendOrQueueData(elderPeerId(), { type: 'text', text: v, from: myContact });
     var res = $('familySendResult');
     if (r === 'sent') {
+      showFamilyMessage({ type: 'text', text: v, from: myContact });
       $('familyCapPreview').textContent = myLabel() + '：' + v;
       $('familyTextInput').value = '';
       res.textContent = '送りました（' + fmtTime(new Date()) + '）';
     } else if (r === 'queued') {
       // 接続がまだ開いていなくても消さずにキューへ入れ、開いた瞬間に送る
+      showFamilyMessage({ type: 'text', text: v, from: myContact });
       $('familyCapPreview').textContent = myLabel() + '：' + v;
       $('familyTextInput').value = '';
       res.textContent = '相手につなぎ直しています。つながったら送ります。';
@@ -1211,9 +1255,7 @@
   document.querySelectorAll('.js-reaction').forEach(function (b) {
     b.addEventListener('click', function () {
       var t = b.getAttribute('data-text');
-      var r;
-      if (currentPartner) r = sendOrQueueData(famPeerId(currentPartner), { type: 'text', text: t, final: true });
-      else r = broadcastData({ type: 'text', text: t, final: true }) ? 'sent' : 'none';
+      var r = elderSendTextAll({ type: 'text', text: t, final: true, from: 0 });
       // 実際に届く状態かどうかで文言を変える (届いていないのに「おくりました」と言わない)
       var msg = r === 'sent' ? ('「' + t + '」をおくりました')
               : r === 'queued' ? ('「' + t + '」は、つながったら届きます')
