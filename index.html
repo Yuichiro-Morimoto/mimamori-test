@@ -182,6 +182,8 @@
       <p class="settings-note">おうちの画面に出る「でんわボタン」の名前を設定します。名前を入れて「ほぞんする」を押してください。設定は この端末に保存されます。おうちと家族の端末で、同じ内容にしてください（ふだんは開かなくて大丈夫です）。</p>
       <label class="big" for="settingsCode">接続コード</label>
       <input type="text" id="settingsCode" autocomplete="off">
+      <label class="big" for="settingsHomeName">おうちの名前（例：おばあちゃんの家）</label>
+      <input type="text" id="settingsHomeName" autocomplete="off">
       <label class="big" for="settingsName1">連絡先1 の名前（例：たろう）</label>
       <input type="text" id="settingsName1" autocomplete="off">
       <label class="big" for="settingsName2">連絡先2 の名前（例：はなこ）</label>
@@ -289,7 +291,7 @@
 
 <!-- ============ 家族側：着信画面 ============ -->
 <div id="screen-family-incoming" class="screen hidden">
-  <div class="flash"><div>お電話です</div><div style="font-size:36px;">おうちから かかってきました</div></div>
+  <div class="flash"><div>お電話です</div><div id="flashFromText" style="font-size:36px;">おうちから かかってきました</div></div>
   <button id="btnFamilyAnswer" class="btn btn-answer">でる</button>
   <button id="btnFamilyDecline" class="btn">いまは出ない</button>
   <p id="familyIncomingNote" class="status warn hidden"></p>
@@ -337,6 +339,7 @@
   var myContact = 0;             // 家族側：自分が連絡先1か2か
   var roomCode = '';
   var names = { 1: '', 2: '' };  // 連絡先の名前（localStorage保存）
+  var homeName = 'おうち';        // おうちの表示名（設定で変更可・localStorage保存）
   var peer = null;
   var dataConns = {};            // 相手のPeerID -> データ接続（open済み）
   var pendingConns = {};         // 相手のPeerID -> データ接続（open前）
@@ -375,6 +378,7 @@
   function famPeerId(n) { return PREFIX + roomCode + '-fam' + n; }
   function contactName(n) { return names[n] ? names[n] : ('連絡先' + n); }
   function contactLabel(n) { return names[n] ? (names[n] + 'さん') : ('連絡先' + n); }
+  function homeLabel() { return homeName || 'おうち'; }
 
   /* ---------- 設定の読み書き ---------- */
   function loadSettings() {
@@ -383,6 +387,7 @@
       names[2] = localStorage.getItem('mimamoriName2') || 'N';
       names[3] = localStorage.getItem('mimamoriName3') || '';
       kbEnabled = localStorage.getItem('mimamoriKeyboard') === '1';
+      homeName = localStorage.getItem('mimamoriHomeName') || 'おうち';
       return localStorage.getItem('mimamoriCode') || '';
     } catch (e) { return ''; }
   }
@@ -404,6 +409,14 @@
     $('contactName2').textContent = contactLabel(2) + 'に電話';
     $('contactName3').textContent = contactLabel(3) + 'に電話';
     $('btnCallContact3').style.display = names[3] ? '' : 'none';
+  }
+
+  // 「おうち」の表示名を、静的な表示箇所へ反映する
+  function applyHomeName() {
+    var sub = document.querySelector('#btnFamilyStart span');
+    if (sub) sub.textContent = homeLabel() + 'へ電話をかけます';
+    var fl = $('flashFromText'); if (fl) fl.textContent = homeLabel() + 'から かかってきました';
+    if (role === 'family') renderFamilyPresence();
   }
 
   /* ---------- URLパラメータ ---------- */
@@ -713,7 +726,7 @@
   function renderFamilyPresence() {
     var bar = $('familyPresence'); if (!bar) return;
     var elderConn = dataConns[elderPeerId()];
-    var html = chipHTML('おうち', mediaCall ? 'call' : (elderConn && elderConn.open ? 'on' : 'off'));
+    var html = chipHTML(homeLabel(), mediaCall ? 'call' : (elderConn && elderConn.open ? 'on' : 'off'));
     for (var n = 1; n <= 3; n++) {
       if (!names[n]) continue;
       var st = 'off';
@@ -747,7 +760,7 @@
   /* ---------- 家族側：みんなの字幕・文字の表示（通常サイズ） ---------- */
   var familyMsgHistory = [];
   function showFamilyMessage(data) {
-    var label = data.from ? contactLabel(data.from) : 'おうち';
+    var label = data.from ? contactLabel(data.from) : homeLabel();
     var line = label + '：' + (data.text || '');
     var et = $('familyElderText');
     if (data.type === 'caption' && data.final === false) {
@@ -837,7 +850,7 @@
     peer.on('open', function () {
       reconnectFails = 0;
       try { sessionStorage.removeItem('mimamoriIdRetry'); } catch (e) {}
-      setFamilyStatus('じゅんびができました。おうちにつないでいます…');
+      setFamilyStatus('じゅんびができました。' + homeLabel() + 'につないでいます…');
       ensureData(elderPeerId());
     });
     peer.on('connection', function (conn) { wireData(conn); });
@@ -845,7 +858,7 @@
     peer.on('error', function (err) {
       if (err && err.type === 'peer-unavailable' && callingOut) {
         familyCallEnded();
-        setFamilyStatus('おうちが まだ開いていないようです。おうちの画面が開いてから、もう一度かけてください。');
+        setFamilyStatus(homeLabel() + 'が まだ開いていないようです。' + homeLabel() + 'の画面が開いてから、もう一度かけてください。');
         return;
       }
       handlePeerError(err, setFamilyStatus);
@@ -886,7 +899,7 @@
       wireMediaCall(mediaCall, function (remote) {
         playRemote($('familyRemoteVideo'), remote);
         $('btnFamilyHangup').classList.remove('hidden');
-        setFamilyStatus('通話中です（おうち）。');
+        setFamilyStatus('通話中です（' + homeLabel() + '）。');
       }, function () { familyCallEnded(); });
     });
   }
@@ -906,7 +919,7 @@
     familyShowCallUI(false);
     if (!showScreenIs('screen-family-incoming')) showScreen('screen-family');
     setFamilyStatus('通話が終わりました。');
-    if (glareWith) { glareWith = 0; setFamilyStatus('おうちも ちょうど かけていました。おうちから かけ直してきますので、そのまま待ってください。'); }
+    if (glareWith) { glareWith = 0; setFamilyStatus(homeLabel() + 'も ちょうど かけていました。' + homeLabel() + 'から かけ直してきますので、そのまま待ってください。'); }
     resetAnswerButtons();
   }
 
@@ -941,7 +954,7 @@
     wireMediaCall(call, function (remote) {
       playRemote($('familyRemoteVideo'), remote);
       $('btnFamilyHangup').classList.remove('hidden');
-      setFamilyStatus('通話中です（おうち）。');
+      setFamilyStatus('通話中です（' + homeLabel() + '）。');
     }, function () { familyCallEnded(); });
     // メディアが間に合わなければ受信専用で応答する（応答自体は止めない）
     readyStream(1500).then(function (stream) {
@@ -1378,6 +1391,10 @@
     }
     if (code) $('roomCode').value = code;
     saveSettings(code || $('roomCode').value.trim(), n1, n2, n3);
+    var hn = $('settingsHomeName').value.trim().slice(0, 20);
+    homeName = hn || 'おうち';
+    try { localStorage.setItem('mimamoriHomeName', homeName); } catch (e) {}
+    applyHomeName();
     try { localStorage.setItem('mimamoriKeyboard', $('settingsKeyboard').checked ? '1' : '0'); } catch (e) {}
     try { localStorage.setItem('mimamoriAutoAnswer', $('settingsAutoAnswer').checked ? '1' : '0'); } catch (e) {}
     kbEnabled = $('settingsKeyboard').checked;
@@ -1455,6 +1472,8 @@
     var initialCode = paramCode || storedCode || 'mimamori-test-2026';
     $('roomCode').value = initialCode;
     $('settingsCode').value = initialCode;
+    $('settingsHomeName').value = homeName;
+    applyHomeName();
     $('settingsName1').value = names[1];
     $('settingsName2').value = names[2];
     $('settingsName3').value = names[3] || '';
