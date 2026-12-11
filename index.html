@@ -4,11 +4,12 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
 <meta name="theme-color" content="#fdfdf8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; media-src 'self' blob:; connect-src 'self' https://0.peerjs.com wss://0.peerjs.com; font-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'">
 <meta name="mobile-web-app-capable" content="yes">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="icon-192.png">
 <title>字幕を打てるビデオ通話</title>
-<script src="https://cdn.jsdelivr.net/npm/peerjs@1.5.4/dist/peerjs.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/peerjs@1.5.4/dist/peerjs.min.js" integrity="sha384-nlUQ8ZqCbvStErob+biJNzSgltf6urV3VGqhfIfzhmg9RXmpeRm76ELw0pYnKlTR" crossorigin="anonymous"></script>
 <script>/* qrcode-generator (MIT License) - Copyright (c) Kazuhiko Arase - https://github.com/kazuhikoarase/qrcode-generator */
 /**
  * Minified by jsDelivr using Terser v5.37.0.
@@ -143,6 +144,10 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
   }
   .btn-answer:disabled { opacity: 0.65; }
   #familySendResult { min-height: 34px; font-weight: bold; }
+  .media-help { font-size: 30px; font-weight: bold; line-height: 1.6; background: #fff3e0; border: 4px solid #e65100; border-radius: 14px; padding: 20px; margin: 16px auto; max-width: 900px; }
+  .in-call-badge { font-size: 34px; font-weight: bold; text-align: center; background: #2e7d32; color: #fff; border-radius: 12px; padding: 10px; margin: 10px 0; }
+  .media-state { font-size: 26px; font-weight: bold; text-align: center; background: #eef4ff; border: 2px solid #9db8e8; border-radius: 10px; padding: 8px; margin: 8px 0; }
+  #elderCountdown { font-size: 44px; font-weight: bold; text-align: center; line-height: 1.5; margin: 16px 0; }
 
   /* 家族側 */
   .panel { border: 2px solid #ccc; border-radius: 12px; padding: 14px; margin: 14px 0; background: #fff; }
@@ -163,6 +168,7 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
 </style>
 </head>
 <body>
+<div id="mediaHelp" class="media-help hidden" role="alert"></div>
 
 <!-- ============ スタート画面 ============ -->
 <div id="screen-start" class="screen">
@@ -272,6 +278,10 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
     <p>・ 声が届かないとき → 「文字で送る」を使ってください</p>
   </div>
 
+  <h2 style="font-size:30px;">緊急のとき</h2>
+  <div style="text-align:left;font-size:28px;line-height:1.9;max-width:560px;margin:0 auto;">
+    <p><strong>緊急時は119／110へ電話してください。このアプリは緊急通報に使えません。</strong></p>
+  </div>
   <button id="btnHowtoBack" class="btn btn-family">もどる</button>
 </div>
 
@@ -297,6 +307,7 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
 <!-- ============ 高齢者側：着信画面 ============ -->
 <div id="screen-elder-incoming" class="screen hidden">
   <div class="flash"><div id="elderIncomingName">かぞく</div><div>さんから でんわです</div></div>
+  <p id="elderCountdown" class="hidden"></p>
   <button id="btnAnswer" class="btn btn-answer">でる</button>
   <button id="btnDecline" class="btn">いまは出ない</button>
   <p id="elderIncomingNote" class="status warn hidden"></p>
@@ -304,7 +315,9 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
 
 <!-- ============ 高齢者側：通話画面 ============ -->
 <div id="screen-elder-call" class="screen hidden">
+  <div class="in-call-badge">通話中</div>
   <div id="elderCallPartner"></div>
+  <p id="elderMediaState" class="media-state hidden"></p>
   <div id="elderPresenceCall" class="presence-bar"></div>
   <p id="elderCallStatus" class="status">つないでいます…</p>
   <div class="video-wrap">
@@ -339,7 +352,9 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
     <button id="btnCall" class="btn btn-family">でんわをかける</button>
     <button id="btnFamilyHangup" class="btn btn-hangup hidden">切る</button>
   </div>
+  <div id="familyInCall" class="in-call-badge hidden">通話中</div>
   <p id="familyStatus" class="status">じゅんび中…</p>
+  <p id="familyMediaState" class="media-state hidden"></p>
   <div id="familyPresence" class="presence-bar"></div>
   <div class="video-wrap hidden" id="familyVideoWrap">
     <video id="familyRemoteVideo" class="remote" autoplay playsinline></video>
@@ -418,13 +433,13 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
   /* ---------- 設定の読み書き ---------- */
   function loadSettings() {
     try {
-      names[1] = localStorage.getItem('mimamoriName1') || 'T';
-      names[2] = localStorage.getItem('mimamoriName2') || 'N';
+      names[1] = localStorage.getItem('mimamoriName1') || '';
+      names[2] = localStorage.getItem('mimamoriName2') || '';
       names[3] = localStorage.getItem('mimamoriName3') || '';
       kbEnabled = localStorage.getItem('mimamoriKeyboard') === '1';
       homeName = localStorage.getItem('mimamoriHomeName') || 'おうち';
       return localStorage.getItem('mimamoriCode') || '';
-    } catch (e) { return ''; }
+    } catch (e) { names = { 1: '', 2: '', 3: '' }; homeName = 'おうち'; kbEnabled = false; return ''; }
   }
   function saveSettings(code, n1, n2, n3) {
     try {
@@ -489,8 +504,15 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
   // 着信応答がメディア取得待ちで止まらないようにするのが要点。
   var mediaPromise = null;
   var mediaGen = 0;   // カメラ取得の世代 (「もどる」後に遅れて取れたカメラを捨てるため)
+  var lastMediaError = '';
   function showMediaHelp() {
-    var msg = 'カメラとマイクが使えませんでした。ブラウザの「許可」を押してください。なお、相手の映像を見ることはできます。';
+    var msg;
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) msg = 'このブラウザではカメラとマイクが使えません。Chromeなど、カメラに対応したブラウザで開き直してください。相手の映像を見ることはできます。';
+    else if (lastMediaError === 'NotAllowedError' || lastMediaError === 'SecurityError') msg = 'カメラとマイクの許可がありませんでした。アドレスバーの鍵マーク（またはカメラのマーク）を押して「許可」にしてから、画面を開き直してください。相手の映像を見ることはできます。';
+    else if (lastMediaError === 'NotFoundError' || lastMediaError === 'OverconstrainedError') msg = 'カメラやマイクが見つかりませんでした。端末にカメラとマイクがあるか確認してください。相手の映像を見ることはできます。';
+    else if (lastMediaError === 'NotReadableError') msg = 'カメラやマイクが、ほかのアプリで使われているようです。ほかのアプリを閉じてから、画面を開き直してください。相手の映像を見ることはできます。';
+    else msg = 'カメラとマイクが使えませんでした。ブラウザの「許可」を押してください。なお、相手の映像を見ることはできます。';
+    var banner = $('mediaHelp'); if (banner) { banner.textContent = msg; banner.classList.remove('hidden'); }
     if (role === 'elder') {
       setElderStatus(msg); $('elderStatus').classList.add('warn');
       var note = $('elderIncomingNote'); note.textContent = msg; note.classList.remove('hidden');
@@ -514,14 +536,14 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
     var gum = function (c) { return navigator.mediaDevices.getUserMedia(c); };
     var gen = mediaGen;
     mediaPromise = gum({ video: true, audio: true })
-      .catch(function () { return gum({ video: true, audio: false }); })
-      .catch(function () { return gum({ video: false, audio: true }); })
+      .catch(function (e) { lastMediaError = (e && e.name) || ''; return gum({ video: true, audio: false }); })
+      .catch(function (e) { if (!lastMediaError) lastMediaError = (e && e.name) || ''; return gum({ video: false, audio: true }); })
       .then(function (s) {
         if (gen !== mediaGen) {   // 取得中に「もどる」された: カメラはすぐ止めて残さない
           if (s) { try { s.getTracks().forEach(function (t) { t.stop(); }); } catch (e) {} }
           return null;
         }
-        localStream = s; mediaPromise = null; attachLocalPreview(); return s;
+        localStream = s; mediaPromise = null; attachLocalPreview(); var mh = $('mediaHelp'); if (mh) mh.classList.add('hidden'); watchLocalTracks(); sendMediaState(); return s;
       })
       .catch(function () { mediaPromise = null; showMediaHelp(); return null; });
     return mediaPromise;
@@ -579,24 +601,89 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
   }
   function myLabel() { return contactLabel(myContact || 1); }
 
+  /* ---------- 受信データの安全化（長さ制限・制御文字除去・レート制限） ---------- */
+  function sanitizeText(t) {
+    if (typeof t !== 'string') return '';
+    return t.replace(/[\u0000-\u001F\u007F]/g, '').slice(0, 200);
+  }
+  var rateLog = {};
+  function rateOk(peerId, type) {
+    var now = Date.now();
+    var key = peerId + '|' + type;
+    var arr = (rateLog[key] || []).filter(function (ts) { return now - ts < 10000; });
+    var limit = type === 'caption' ? 200 : type === 'text' ? 30 : 60;  // 10秒あたり
+    if (arr.length >= limit) { rateLog[key] = arr; return false; }
+    arr.push(now); rateLog[key] = arr; return true;
+  }
+  /* ---------- 相手のカメラ／マイク状態の表示 ---------- */
+  function myMediaState() {
+    var cam = false, mic = false;
+    if (localStream) {
+      localStream.getVideoTracks().forEach(function (t) { if (t.enabled && t.readyState === 'live' && !t.muted) cam = true; });
+      localStream.getAudioTracks().forEach(function (t) { if (t.enabled && t.readyState === 'live' && !t.muted) mic = true; });
+    }
+    return { type: 'media-state', camera: cam, mic: mic };
+  }
+  function sendMediaState() { broadcastData(myMediaState()); }
+  function watchLocalTracks() {
+    if (!localStream) return;
+    localStream.getTracks().forEach(function (t) {
+      t.onmute = sendMediaState; t.onunmute = sendMediaState; t.onended = sendMediaState;
+    });
+  }
+  function showPeerMediaState(peerId, cam, mic) {
+    var label = /-elder$/.test(peerId || '') ? homeLabel() : contactLabel(contactFromPeer(peerId));
+    var text = label + 'のカメラ：' + (cam ? 'オン' : 'オフ') + '／マイク：' + (mic ? 'オン' : 'オフ');
+    var el = role === 'elder' ? $('elderMediaState') : $('familyMediaState');
+    if (el) { el.textContent = text; el.classList.remove('hidden'); }
+  }
+  // NAT越え失敗（ICE failed）の案内
+  function watchIce(call, setStatus) {
+    try {
+      var pc = call.peerConnection;
+      if (!pc || !pc.addEventListener) return;
+      pc.addEventListener('iceconnectionstatechange', function () {
+        if (pc.iceConnectionState === 'failed') setStatus('映像の通り道が作れませんでした（回線の相性です）。Wi-Fiを変えるか、少し待ってかけ直してください。文字のやり取りはそのまま使えます。');
+      });
+    } catch (e) {}
+  }
+
   /* ---------- データ接続 ---------- */
   function wireData(conn) {
     conn.on('open', function () {
       dataConns[conn.peer] = conn;
       if (pendingConns[conn.peer] === conn) delete pendingConns[conn.peer];
       flushDataQueue(conn.peer);
+      try { conn.send(myMediaState()); } catch (e) {}
       if (role === 'family' && !mediaCall) setFamilyStatus('つながりました。「でんわをかける」で通話できます。');
       if (role === 'elder') { setElderStatus('つながっています。でんわを待っています。'); elderPresenceChanged(); }
       if (role === 'family') renderFamilyPresence();
     });
     conn.on('data', function (data) {
-      if (!data || !data.type) return;
+      if (!data || !data.type || typeof data.type !== 'string') return;
+      if (!rateOk(conn.peer, data.type)) return;
+      if (data.type === 'caption' || data.type === 'text') {
+        data = { type: data.type, text: sanitizeText(data.text), final: !!data.final, from: /-elder$/.test(conn.peer || '') ? 0 : contactFromPeer(conn.peer) };
+        if (!data.text) return;
+      }
+      if (data.type === 'media-state') { showPeerMediaState(conn.peer, !!data.camera, !!data.mic); return; }
+      if (data.type === 'code-revoked') {
+        var msg = 'ペアリングが作り直されたため、接続を切りました。新しいQRコードで設定し直してください。';
+        if (role === 'elder') { endElderCall(); setElderStatus(msg); }
+        if (role === 'family') { familyCallEnded(); setFamilyStatus(msg); }
+        try { conn.close(); } catch (e) {}
+        return;
+      }
       if (role === 'elder' && (data.type === 'caption' || data.type === 'text')) {
         showElderCaption(data.text || '', data.type === 'text' ? true : !!data.final, contactLabel(contactFromPeer(conn.peer)));
         // 参加者全員の端末に出すため、送り主以外の家族へ中継する
         broadcastDataExcept(conn.peer, { type: data.type, text: data.text || '', final: data.type === 'text' ? true : !!data.final, from: contactFromPeer(conn.peer) });
       }
-      if (role === 'family' && data.type === 'presence') { lastPresence = data.members || {}; renderFamilyPresence(); }
+      if (role === 'family' && data.type === 'presence') {
+        var clean = {};
+        if (data.members && typeof data.members === 'object') { for (var pn = 1; pn <= 3; pn++) { var pv = data.members[pn]; if (pv === 'call' || pv === 'on' || pv === 'off') clean[pn] = pv; } }
+        lastPresence = clean; renderFamilyPresence();
+      }
       if (role === 'family' && (data.type === 'text' || data.type === 'caption')) {
         showFamilyMessage(data);
         if (data.type === 'text') setFamilyStatus('文字が届きました');
@@ -733,10 +820,12 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
   }
 
   /* ---------- 参加状況 (プレゼンス) ---------- */
-  function chipHTML(label, state) {
+  function makeChip(label, state) {
     var mark = state === 'call' ? '📞 ' : state === 'on' ? '● ' : '○ ';
-    var cls = state === 'call' ? 'p-chip call' : state === 'on' ? 'p-chip on' : 'p-chip';
-    return '<span class="' + cls + '">' + mark + label + '</span>';
+    var span = document.createElement('span');
+    span.className = state === 'call' ? 'p-chip call' : state === 'on' ? 'p-chip on' : 'p-chip';
+    span.textContent = mark + label;
+    return span;
   }
   function elderPresenceState() {
     var st = {};
@@ -748,10 +837,11 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
   }
   function renderElderPresence() {
     var st = elderPresenceState();
-    var html = '';
-    for (var n = 1; n <= 3; n++) { if (st[n]) html += chipHTML(contactLabel(n), st[n]); }
-    var a = $('elderPresence'); if (a) a.innerHTML = html;
-    var b = $('elderPresenceCall'); if (b) b.innerHTML = html;
+    [$('elderPresence'), $('elderPresenceCall')].forEach(function (bar) {
+      if (!bar) return;
+      bar.textContent = '';
+      for (var n = 1; n <= 3; n++) { if (st[n]) bar.appendChild(makeChip(contactLabel(n), st[n])); }
+    });
   }
   function elderPresenceChanged() {
     if (role !== 'elder') return;
@@ -762,15 +852,15 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
   function renderFamilyPresence() {
     var bar = $('familyPresence'); if (!bar) return;
     var elderConn = dataConns[elderPeerId()];
-    var html = chipHTML(homeLabel(), mediaCall ? 'call' : (elderConn && elderConn.open ? 'on' : 'off'));
+    bar.textContent = '';
+    bar.appendChild(makeChip(homeLabel(), mediaCall ? 'call' : (elderConn && elderConn.open ? 'on' : 'off')));
     for (var n = 1; n <= 3; n++) {
       if (!names[n]) continue;
       var st = 'off';
       if (n === myContact) st = mediaCall ? 'call' : 'on';
       else if (lastPresence && lastPresence[n]) st = lastPresence[n];
-      html += chipHTML(contactLabel(n) + (n === myContact ? '（あなた）' : ''), st);
+      bar.appendChild(makeChip(contactLabel(n) + (n === myContact ? '（あなた）' : ''), st));
     }
-    bar.innerHTML = html;
   }
 
   // 送り主以外へ中継する（字幕・文字を参加者全員の端末に出すため）
@@ -807,7 +897,7 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
     if (et.textContent && !et.classList.contains('hidden')) {
       familyMsgHistory.push(et.textContent);
       if (familyMsgHistory.length > 3) familyMsgHistory.shift();
-      var log = $('familyMsgLog'); log.innerHTML = '';
+      var log = $('familyMsgLog'); log.textContent = '';
       familyMsgHistory.forEach(function (l) { var d = document.createElement('div'); d.textContent = l; log.appendChild(d); });
     }
     et.textContent = line; et.style.display = 'block';
@@ -827,7 +917,7 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
         capHistory.push(now.textContent);
         if (capHistory.length > 3) capHistory.shift();
         var prev = $('elderCapPrev');
-        prev.innerHTML = '';
+        prev.textContent = '';
         capHistory.forEach(function (line) {
           var d = document.createElement('div');
           d.textContent = line;
@@ -912,6 +1002,8 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
     $('familyCaptionPanel').classList.toggle('hidden', !inCall);
     $('btnFamilyHangup').classList.toggle('hidden', !inCall);
     $('btnCall').classList.toggle('hidden', inCall);
+    $('familyInCall').classList.toggle('hidden', !inCall);
+    if (!inCall) $('familyMediaState').classList.add('hidden');
   }
 
   // 家族 → おうち へ発信
@@ -967,6 +1059,7 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
       try { call.close(); } catch (e) {} return;
     }   // こちらから発信中は着信と取り違えない
     incomingCall = call;
+    playRingtone();
     watchIncomingClose(call, 'screen-family');
     showScreen('screen-family-incoming');
   }
@@ -1130,7 +1223,16 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
     var tile = document.createElement('div'); tile.className = 'elder-tile'; tile.id = 'elderDummyTile';
     var lab = document.createElement('div'); lab.className = 'tile-label'; lab.textContent = contactLabel(n || currentPartner || 1);
     var frame = document.createElement('div'); frame.className = 'dummy-frame';
-    frame.innerHTML = '<svg viewBox="0 0 100 100" aria-hidden="true"><circle cx="50" cy="34" r="16" fill="#eaf2f8"/><path d="M16 88c3-18 16-26 34-26s31 8 34 26z" fill="#eaf2f8"/></svg><div class="dummy-note">カメラの映像を待っています</div>';
+    var svgNs = 'http://www.w3.org/2000/svg';
+    var svg = document.createElementNS(svgNs, 'svg');
+    svg.setAttribute('viewBox', '0 0 100 100'); svg.setAttribute('aria-hidden', 'true');
+    var circle = document.createElementNS(svgNs, 'circle');
+    circle.setAttribute('cx', '50'); circle.setAttribute('cy', '34'); circle.setAttribute('r', '16'); circle.setAttribute('fill', '#eaf2f8');
+    var path = document.createElementNS(svgNs, 'path');
+    path.setAttribute('d', 'M16 88c3-18 16-26 34-26s31 8 34 26z'); path.setAttribute('fill', '#eaf2f8');
+    svg.appendChild(circle); svg.appendChild(path); frame.appendChild(svg);
+    var note = document.createElement('div'); note.className = 'dummy-note'; note.textContent = 'カメラの映像を待っています';
+    frame.appendChild(note);
     tile.appendChild(lab); tile.appendChild(frame);
     wrap.appendChild(tile);
   }
@@ -1176,6 +1278,7 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
     rebuildAudioMix();
   }
   function wireElderCall(n, call) {
+    watchIce(call, setElderCallStatus); sendMediaState();
     var ended = false; var gotStream = false;
     var ringTimer = setTimeout(function () {
       if (!ended && !gotStream) { ended = true; try { call.close(); } catch (e) {} finishElderCall(n, call); }
@@ -1246,14 +1349,38 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
     showScreen('screen-elder-incoming');
     var autoAns = true;
     try { autoAns = localStorage.getItem('mimamoriAutoAnswer') !== '0'; } catch (e) {}
-    // 自動で出る間はボタンを出さない (手を伸ばした瞬間の誤タップ防止)
-    $('btnAnswer').style.display = autoAns ? 'none' : '';
-    $('btnDecline').style.display = autoAns ? 'none' : '';
+    playRingtone();
+    $('btnAnswer').style.display = '';
+    $('btnDecline').style.display = '';
+    $('btnDecline').textContent = autoAns ? '切る（出ない）' : 'いまは出ない';
+    var cd = $('elderCountdown');
     if (autoAns) {
-      setTimeout(function () { if (incomingCall) elderAnswer(); }, 1500);
-    }
+      // 応答前3秒カウントダウン。その間いつでも大きな「切る」で止められる
+      var remain = 3;
+      cd.textContent = remain + '秒後に自動で出ます。出たくないときは「切る」を押してください。';
+      cd.classList.remove('hidden');
+      var cdTimer = setInterval(function () {
+        if (!incomingCall) { clearInterval(cdTimer); cd.classList.add('hidden'); return; }
+        remain--;
+        if (remain <= 0) { clearInterval(cdTimer); cd.classList.add('hidden'); elderAnswer(); }
+        else cd.textContent = remain + '秒後に自動で出ます。出たくないときは「切る」を押してください。';
+      }, 1000);
+    } else cd.classList.add('hidden');
   }
   function setElderCallStatus(t) { $('elderCallStatus').textContent = t; }
+  // 短い着信音（WebAudio。自動再生が止められた端末では無音のまま画面表示だけになる）
+  function playRingtone() {
+    try {
+      var ctx = new (window.AudioContext || window.webkitAudioContext)();
+      [0, 0.35, 0.7].forEach(function (delay) {
+        var osc = ctx.createOscillator(), gain = ctx.createGain();
+        osc.frequency.value = 880; gain.gain.value = 0.15;
+        osc.connect(gain); gain.connect(ctx.destination);
+        osc.start(ctx.currentTime + delay); osc.stop(ctx.currentTime + delay + 0.25);
+      });
+      setTimeout(function () { try { ctx.close(); } catch (e) {} }, 1500);
+    } catch (e) {}
+  }
   function elderAnswer() {
     var btn = $('btnAnswer');
     if (!incomingCall) {
@@ -1263,6 +1390,7 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
       note.classList.remove('hidden');
       return;
     }
+    $('elderCountdown').classList.add('hidden');
     var call = incomingCall;
     var n = incomingFrom;
     incomingCall = null; incomingFrom = 0;
@@ -1293,6 +1421,7 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
     });
   }
   function elderDecline() {
+    $('elderCountdown').classList.add('hidden');
     if (incomingCall) { try { incomingCall.close(); } catch (e) {} incomingCall = null; }
     sendDataTo(famPeerId(incomingFrom || 1), { type: 'declined' });
     showScreen('screen-elder-standby');
@@ -1344,12 +1473,13 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
     callingOut = false;
     pendingOut = 0;
     currentPartner = 0;
-    var wrap = $('elderRemoteWrap'); if (wrap) wrap.innerHTML = '';
+    var wrap = $('elderRemoteWrap'); if (wrap) wrap.textContent = '';
     // 通話が終わったらテキスト表示をリセットする
     capHistory = [];
     $('elderCapNow').textContent = '（ここに文字が出ます）';
-    $('elderCapPrev').innerHTML = '';
+    $('elderCapPrev').textContent = '';
     var lm = $('elderLastMsg'); lm.textContent = ''; lm.classList.add('hidden');
+    $('elderMediaState').classList.add('hidden');
     showScreen('screen-elder-standby');
     setElderStatus('通話が終わりました。まっています。');
     resetAnswerButtons();
@@ -1358,6 +1488,7 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
 
   /* ---------- 通話の共通配線 ---------- */
   function wireMediaCall(call, onStream, onEnd) {
+    watchIce(call, setFamilyStatus); sendMediaState();
     var ended = false;
     var gotStream = false;
     // 呼び出しが60秒つながらなければ自動で終わらせる (「呼んでいます」のまま固まらないように)
@@ -1436,6 +1567,7 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
     try { localStorage.setItem('mimamoriAutoAnswer', $('settingsAutoAnswer').checked ? '1' : '0'); } catch (e) {}
     kbEnabled = $('settingsKeyboard').checked;
     refreshStartLabels();
+    renderPairUI();
     $('settingsSaved').textContent = 'ほぞんしました。この端末では次から この名前が出ます。';
   });
   $('btnFamilyBack').addEventListener('click', cleanupToStart);
@@ -1502,8 +1634,9 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
   var CODE_ALPHABET = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
   var pairJustCreated = false;
   function genPairCode() {
-    var buf = new Uint8Array(24); crypto.getRandomValues(buf);
-    var out = ''; for (var i = 0; i < 24; i++) out += CODE_ALPHABET[buf[i] % CODE_ALPHABET.length];
+    // 31文字×26桁 ≒ 128bit以上（旧24桁コードも読み取りは従来どおり可能）
+    var buf = new Uint8Array(26); crypto.getRandomValues(buf);
+    var out = ''; for (var i = 0; i < 26; i++) out += CODE_ALPHABET[buf[i] % CODE_ALPHABET.length];
     return out;
   }
   function normalizeCode(str) { return (str || '').toUpperCase().replace(/[^A-Z0-9]/g, ''); }
@@ -1518,8 +1651,26 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
   }
   function drawQr(el, text) {
     if (!el) return;
-    try { var q = qrcode(0, 'M'); q.addData(text); q.make(); el.innerHTML = q.createSvgTag({ cellSize: 4, margin: 8, scalable: true }); }
-    catch (e) { el.innerHTML = ''; }
+    el.textContent = '';
+    try {
+      var q = qrcode(0, 'M'); q.addData(text); q.make();
+      var count = q.getModuleCount(), cell = 4, margin = 8, size = count * cell + margin * 2;
+      var ns = 'http://www.w3.org/2000/svg';
+      var svg = document.createElementNS(ns, 'svg');
+      svg.setAttribute('viewBox', '0 0 ' + size + ' ' + size);
+      svg.setAttribute('preserveAspectRatio', 'xMinYMin meet');
+      var bg = document.createElementNS(ns, 'rect');
+      bg.setAttribute('width', '100%'); bg.setAttribute('height', '100%'); bg.setAttribute('fill', 'white');
+      svg.appendChild(bg);
+      for (var r = 0; r < count; r++) for (var c = 0; c < count; c++) {
+        if (!q.isDark(r, c)) continue;
+        var rect = document.createElementNS(ns, 'rect');
+        rect.setAttribute('x', String(c * cell + margin)); rect.setAttribute('y', String(r * cell + margin));
+        rect.setAttribute('width', String(cell)); rect.setAttribute('height', String(cell)); rect.setAttribute('fill', 'black');
+        svg.appendChild(rect);
+      }
+      el.appendChild(svg);
+    } catch (e) { el.textContent = ''; }
   }
   function renderPairUI() {
     var has = !!roomCode;
@@ -1528,19 +1679,33 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
     $('pairState').textContent = has ? 'この端末は ペアリング済みです。' : 'この端末は まだペアリングされていません。';
     if (has) {
       $('pairCodeText').textContent = groupCode(roomCode);
-      drawQr($('pairQrElder'), pairBaseUrl() + '?code=' + roomCode + '&setup=elder');
-      drawQr($('pairQrFamily'), pairBaseUrl() + '?code=' + roomCode);
+      drawQr($('pairQrElder'), pairUrl('elder'));
+      drawQr($('pairQrFamily'), pairUrl(''));
     }
+  }
+  // コードと名前設定は #fragment で渡す（サーバーへ送られない）。読み取り側は読込後にURLから消す。
+  function pairUrl(setup) {
+    var parts = ['code=' + encodeURIComponent(roomCode)];
+    if (setup) parts.push('setup=' + setup);
+    if (names[1]) parts.push('n1=' + encodeURIComponent(names[1]));
+    if (names[2]) parts.push('n2=' + encodeURIComponent(names[2]));
+    if (names[3]) parts.push('n3=' + encodeURIComponent(names[3]));
+    if (homeName && homeName !== 'おうち') parts.push('home=' + encodeURIComponent(homeName));
+    return pairBaseUrl() + '#' + parts.join('&');
   }
   function pairNote(msg) { var n = $('pairNote'); if (n) n.textContent = msg; }
   $('btnPairCreate').addEventListener('click', function () { setPairCode(genPairCode()); pairJustCreated = true; pairNote('ペアリングを作りました。おうちのタブレットで、おうち用QRを読み取ってください。'); });
   $('btnPairRegen').addEventListener('click', function () {
     if (!confirm('新しいコードを作り直しますか？ 今までの端末は全部つながらなくなります。')) return;
+    // 旧コードのセッションを即切断する（相手にも通知してから閉じる）
+    broadcastData({ type: 'code-revoked' });
+    if (role || peer) cleanupToStart();
+    dataQueue = {}; persistQueue();
     setPairCode(genPairCode()); pairJustCreated = true;
     pairNote('新しいコードにしました。ほかの端末は、新しいQRで もう一度設定してください。');
   });
   $('btnPairCopy').addEventListener('click', function () {
-    var url = pairBaseUrl() + '?code=' + roomCode;
+    var url = pairUrl('');
     if (navigator.clipboard && navigator.clipboard.writeText) { navigator.clipboard.writeText(url).then(function () { pairNote('リンクをコピーしました。'); }, function () { pairNote('コピーできませんでした。コードを手で写してください。'); }); }
     else pairNote('この端末ではコピーできません。コードを手で写してください。');
   });
@@ -1572,7 +1737,7 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
         detector.detect(video).then(function (codes) {
           if (codes && codes.length) {
             var raw = codes[0].rawValue || '';
-            var m = raw.match(/[?&]code=([A-Za-z0-9]+)/);
+            var m = raw.match(/[#?&]code=([A-Za-z0-9]+)/);
             var c = normalizeCode(m ? m[1] : raw);
             if (c.length >= 16) { stopScan(); setPairCode(c); pairNote('読み取りました。この端末を ペアリングしました。'); }
           }
@@ -1588,12 +1753,30 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
       vids[vi].playsInline = true;
       try { vids[vi].setAttribute('playsinline', ''); } catch (e) {}
     }
-    try { var savedQ = JSON.parse(localStorage.getItem('mimamoriQueue') || 'null'); if (savedQ) dataQueue = savedQ; } catch (e) {}
+    try { var savedQ = JSON.parse(localStorage.getItem('mimamoriQueue') || 'null'); if (savedQ && typeof savedQ === 'object' && !Array.isArray(savedQ)) dataQueue = savedQ; } catch (e) { dataQueue = {}; }
+    try { var savedR = JSON.parse(localStorage.getItem('mimamoriResume') || 'null'); if (savedR && typeof savedR !== 'object') localStorage.removeItem('mimamoriResume'); } catch (e) { try { localStorage.removeItem('mimamoriResume'); } catch (e2) {} }
     var storedCode = loadSettings();
     if (storedCode === 'mimamori-test-2026') { storedCode = ''; try { localStorage.removeItem('mimamoriCode'); } catch (e) {} }  // 共有の初期コードは廃止
     storedCode = normalizeCode(storedCode);
-    var paramCode = normalizeCode(urlParam('code') || '');
+    var frag = {};
+    try { new URLSearchParams((location.hash || '').replace(/^#/, '')).forEach(function (v, k) { frag[k] = v; }); } catch (e) { frag = {}; }
+    var paramCode = normalizeCode(frag.code || urlParam('code') || '');
     if (paramCode && paramCode.length >= 16) { try { localStorage.setItem('mimamoriCode', paramCode); } catch (e) {} storedCode = paramCode; }
+    // QR/リンクに含まれた名前設定を同期する（手動で同じ内容にする手間をなくす）
+    if (paramCode && paramCode.length >= 16 && (frag.n1 || frag.n2 || frag.n3 || frag.home)) {
+      if (frag.n1) names[1] = String(frag.n1).slice(0, 10);
+      if (frag.n2) names[2] = String(frag.n2).slice(0, 10);
+      if (frag.n3) names[3] = String(frag.n3).slice(0, 10);
+      if (frag.home) homeName = String(frag.home).slice(0, 20);
+      try {
+        localStorage.setItem('mimamoriName1', names[1]); localStorage.setItem('mimamoriName2', names[2]);
+        localStorage.setItem('mimamoriName3', names[3] || ''); localStorage.setItem('mimamoriHomeName', homeName);
+      } catch (e) {}
+    }
+    var setupParam = frag.setup || urlParam('setup');
+    var contactFrag = frag.contact || urlParam('contact');
+    // コードがURLに残らないよう、読み取ったらすぐ消す
+    if (location.hash || urlParam('code')) { try { history.replaceState(null, '', location.pathname); } catch (e) {} }
     var initialCode = paramCode || storedCode || '';
     $('roomCode').value = initialCode;
     $('settingsCode').value = initialCode;
@@ -1610,8 +1793,8 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
     refreshStartLabels();
     var resume = null;
     try { resume = JSON.parse(localStorage.getItem('mimamoriResume') || 'null'); } catch (e) {}
-    var contactParam = urlParam('contact');
-    if (urlParam('setup') === 'elder' && roomCode) {
+    var contactParam = contactFrag;
+    if (setupParam === 'elder' && roomCode) {
       // おうち用QRから開いたとき：入力ゼロで そのまま待受に入る
       startElder();
     } else if (contactParam === '1' || contactParam === '2' || contactParam === '3') {
