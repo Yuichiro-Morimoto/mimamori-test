@@ -187,6 +187,7 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
   <p id="startNote" class="status warn hidden"></p>
   <p class="lead" style="font-size:19px;">※ カメラとマイクの 許可が 必要です。「許可する」を 押してください。</p>
   <button id="btnHowto" class="btn btn-small">使い方を見る</button>
+  <p style="text-align:center;font-size:15px;margin:10px 0;"><a href="https://yuichiro-morimoto.github.io/privacy/" target="_blank" rel="noopener">プライバシーポリシー</a></p>
 
   <details class="settings-area">
     <summary>ペアリング設定（家族だけ）</summary>
@@ -433,11 +434,11 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
   /* ---------- 設定の読み書き ---------- */
   function loadSettings() {
     try {
-      names[1] = localStorage.getItem('mimamoriName1') || '';
-      names[2] = localStorage.getItem('mimamoriName2') || '';
-      names[3] = localStorage.getItem('mimamoriName3') || '';
+      names[1] = String(localStorage.getItem('mimamoriName1') || '').slice(0, 10);
+      names[2] = String(localStorage.getItem('mimamoriName2') || '').slice(0, 10);
+      names[3] = String(localStorage.getItem('mimamoriName3') || '').slice(0, 10);
       kbEnabled = localStorage.getItem('mimamoriKeyboard') === '1';
-      homeName = localStorage.getItem('mimamoriHomeName') || 'おうち';
+      homeName = String(localStorage.getItem('mimamoriHomeName') || 'おうち').slice(0, 20);
       return localStorage.getItem('mimamoriCode') || '';
     } catch (e) { names = { 1: '', 2: '', 3: '' }; homeName = 'おうち'; kbEnabled = false; return ''; }
   }
@@ -1241,7 +1242,8 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
   // 音声ミックス：家族同士も声で参加できるよう、おうちが全員の声を混ぜて各家族へ送る (本人の声は本人へ返さない)
   var audioCtx = null, localMixSrc = null, remoteMixSrc = {}, mixDest = {};
   function ensureAudioCtx() {
-    if (audioCtx || !localStream) return;
+    if (audioCtx) { if (audioCtx.state === 'suspended' && audioCtx.resume) audioCtx.resume().catch(function () {}); return; }
+    if (!localStream) return;
     try {
       audioCtx = new (window.AudioContext || window.webkitAudioContext)();
       localMixSrc = audioCtx.createMediaStreamSource(localStream);
@@ -1372,6 +1374,7 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
   function playRingtone() {
     try {
       var ctx = new (window.AudioContext || window.webkitAudioContext)();
+      if (ctx.state === 'suspended' && ctx.resume) ctx.resume().catch(function () {});
       [0, 0.35, 0.7].forEach(function (delay) {
         var osc = ctx.createOscillator(), gain = ctx.createGain();
         osc.frequency.value = 880; gain.gain.value = 0.15;
@@ -1753,7 +1756,7 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
       vids[vi].playsInline = true;
       try { vids[vi].setAttribute('playsinline', ''); } catch (e) {}
     }
-    try { var savedQ = JSON.parse(localStorage.getItem('mimamoriQueue') || 'null'); if (savedQ && typeof savedQ === 'object' && !Array.isArray(savedQ)) dataQueue = savedQ; } catch (e) { dataQueue = {}; }
+    try { var savedQ = JSON.parse(localStorage.getItem('mimamoriQueue') || 'null'); if (savedQ && typeof savedQ === 'object' && !Array.isArray(savedQ)) { for (var qk in savedQ) { if (Array.isArray(savedQ[qk])) dataQueue[qk] = savedQ[qk].filter(function (o) { return o && typeof o === 'object'; }).slice(-50); } } } catch (e) { dataQueue = {}; }
     try { var savedR = JSON.parse(localStorage.getItem('mimamoriResume') || 'null'); if (savedR && typeof savedR !== 'object') localStorage.removeItem('mimamoriResume'); } catch (e) { try { localStorage.removeItem('mimamoriResume'); } catch (e2) {} }
     var storedCode = loadSettings();
     if (storedCode === 'mimamori-test-2026') { storedCode = ''; try { localStorage.removeItem('mimamoriCode'); } catch (e) {} }  // 共有の初期コードは廃止
@@ -1777,7 +1780,7 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
     var contactFrag = frag.contact || urlParam('contact');
     // コードがURLに残らないよう、読み取ったらすぐ消す
     if (location.hash || urlParam('code')) { try { history.replaceState(null, '', location.pathname); } catch (e) {} }
-    var initialCode = paramCode || storedCode || '';
+    var initialCode = ((paramCode && paramCode.length >= 16) ? paramCode : storedCode) || '';
     $('roomCode').value = initialCode;
     $('settingsCode').value = initialCode;
     roomCode = initialCode;
@@ -1800,7 +1803,7 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
     } else if (contactParam === '1' || contactParam === '2' || contactParam === '3') {
       // 家族それぞれのブックマーク用：開いたら その連絡先として すぐ始める
       startFamily(parseInt(contactParam, 10));
-    } else if (resume && resume.role === 'family' && resume.n) {
+    } else if (resume && resume.role === 'family' && (resume.n === 1 || resume.n === 2 || resume.n === 3)) {
       startFamily(resume.n);
     } else if (resume && resume.role === 'elder') {
       startElder();
