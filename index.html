@@ -143,6 +143,8 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
     border-radius: 12px; padding: 18px; margin: 14px 0; word-break: break-all;
   }
   .btn-answer:disabled { opacity: 0.65; }
+  #elderLastMsg.msg-flash { animation: msgFlash 1.2s ease-in-out 3; }
+  @keyframes msgFlash { 50% { background: #f9a825; color: #111; } }
   #familySendResult { min-height: 34px; font-weight: bold; }
   .media-help { font-size: 30px; font-weight: bold; line-height: 1.6; background: #fff3e0; border: 4px solid #e65100; border-radius: 14px; padding: 20px; margin: 16px auto; max-width: 900px; }
   .in-call-badge { font-size: 34px; font-weight: bold; text-align: center; background: #2e7d32; color: #fff; border-radius: 12px; padding: 10px; margin: 10px 0; }
@@ -397,7 +399,7 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
     <p><strong style="font-size:32px;">2</strong>　自分の名前を押す</p>
     <p><strong style="font-size:32px;">3</strong>　「でんわをかける」を押す</p>
     <p><strong style="font-size:32px;">4</strong>　おうちの顔が見えたら、そのまま話せます</p>
-    <p style="font-size:21px;">声を出せないときは、通話中に「文字で送る」で文字を送れます。通話中に「字幕マイク：オン」を押すと、話した声が大きな字幕になって おうちに出ます。</p>
+    <p style="font-size:21px;">家族側はマイクを使いません。伝えたいことは文字で送ると、おうちの画面に大きく出ます。通話していないときでも、文字だけ送れます。おうちの声は家族側に聞こえます。</p>
   </div>
 
   <h2 style="font-size:30px;">おうちのタブレットは</h2>
@@ -484,11 +486,10 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
   </div>
   <div class="family-bottom">
     <div class="family-input-row">
-      <input type="text" id="familyTextInput" maxlength="200" placeholder="文字を打つ">
+      <input type="text" id="familyTextInput" maxlength="200" placeholder="通話しなくても文字だけ送れます">
       <button id="btnSendText" class="btn btn-family">送る</button>
     </div>
     <div class="family-sub-row">
-      <button id="btnMicToggle" class="btn btn-family">字幕マイク：オフ</button>
       <p id="familyCapStatus"></p>
       <p id="familySendResult"></p>
     </div>
@@ -508,6 +509,10 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
   var dataConns = {};            // 相手のPeerID -> データ接続（open済み）
   var pendingConns = {};         // 相手のPeerID -> データ接続（open前）
   var dataQueue = {};            // 相手のPeerID -> 未送信メッセージの配列（open時に送る）
+  var pendingSince = {};         // 相手のPeerID -> データ接続を作った時刻（固まった接続の作り直し用）
+  var dataLastSeen = {};         // 相手のPeerID -> 最後にデータを受け取った時刻（死んだ接続の検出用）
+  var pendingTextAcks = {};      // 文字メッセージID -> {obj, tries, timer}（届いた確認待ち）
+  var seenTextIds = [];          // 高齢者側：受け取り済みの文字メッセージID（再送の重複防止）
   var callSeq = 0;               // 発信処理の世代番号（遅れて届いた非同期結果を無効化する）
   var mediaCall = null;
   var incomingCall = null;
@@ -618,7 +623,7 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
   function showMediaHelp() {
     var msg;
     if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) msg = 'このブラウザではカメラとマイクが使えません。Chromeなど、カメラに対応したブラウザで開き直してください。相手の映像を見ることはできます。';
-    else if (lastMediaError === 'NotAllowedError' || lastMediaError === 'SecurityError') msg = 'カメラとマイクの許可がありませんでした。アドレスバーの鍵マーク（またはカメラのマーク）を押して「許可」にしてから、画面を開き直してください。相手の映像を見ることはできます。';
+    else if (lastMediaError === 'NotAllowedError' || lastMediaError === 'SecurityError') msg = (role === 'family' ? 'カメラの許可がありませんでした。アドレスバーの鍵マーク（またはカメラのマーク）を押して「許可」にしてから、画面を開き直してください。相手の映像と声、文字の送信は使えます。' : 'カメラとマイクの許可がありませんでした。アドレスバーの鍵マーク（またはカメラのマーク）を押して「許可」にしてから、画面を開き直してください。相手の映像を見ることはできます。');
     else if (lastMediaError === 'NotFoundError' || lastMediaError === 'OverconstrainedError') msg = 'カメラやマイクが見つかりませんでした。端末にカメラとマイクがあるか確認してください。相手の映像を見ることはできます。';
     else if (lastMediaError === 'NotReadableError') msg = 'カメラやマイクが、ほかのアプリで使われているようです。ほかのアプリを閉じてから、画面を開き直してください。相手の映像を見ることはできます。';
     else msg = 'カメラとマイクが使えませんでした。ブラウザの「許可」を押してください。なお、相手の映像を見ることはできます。';
@@ -645,9 +650,16 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
     }
     var gum = function (c) { return navigator.mediaDevices.getUserMedia(c); };
     var gen = mediaGen;
-    mediaPromise = gum({ video: true, audio: true })
-      .catch(function (e) { lastMediaError = (e && e.name) || ''; return gum({ video: true, audio: false }); })
-      .catch(function (e) { if (!lastMediaError) lastMediaError = (e && e.name) || ''; return gum({ video: false, audio: true }); })
+    // 家族側はマイクを求めない（映像＋テキストのみ。音声は高齢者→家族の一方向）。
+    // 高齢者側は音声が本命なので、映像＋音声 → 音声のみ → 映像のみ の順に試す。
+    var attempts = (role === 'family')
+      ? [{ video: true, audio: false }]
+      : [{ video: true, audio: true }, { video: false, audio: true }, { video: true, audio: false }];
+    var chain = gum(attempts[0]);
+    attempts.slice(1).forEach(function (c) {
+      chain = chain.catch(function (e) { if (!lastMediaError) lastMediaError = (e && e.name) || ''; return gum(c); });
+    });
+    mediaPromise = chain
       .then(function (s) {
         if (gen !== mediaGen) {   // 取得中に「もどる」された: カメラはすぐ止めて残さない
           if (s) { try { s.getTracks().forEach(function (t) { t.stop(); }); } catch (e) {} }
@@ -760,8 +772,11 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
   /* ---------- データ接続 ---------- */
   function wireData(conn) {
     conn.on('open', function () {
+      var prev = dataConns[conn.peer];
       dataConns[conn.peer] = conn;
-      if (pendingConns[conn.peer] === conn) delete pendingConns[conn.peer];
+      dataLastSeen[conn.peer] = Date.now();
+      if (prev && prev !== conn) { try { prev.close(); } catch (e) {} }   // 二重に開いた古い接続は閉じる
+      if (pendingConns[conn.peer] === conn) { delete pendingConns[conn.peer]; delete pendingSince[conn.peer]; }
       flushDataQueue(conn.peer);
       try { conn.send(myMediaState()); } catch (e) {}
       if (role === 'family' && !mediaCall) setFamilyStatus('つながりました。「でんわをかける」で通話できます。');
@@ -770,9 +785,21 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
     });
     conn.on('data', function (data) {
       if (!data || !data.type || typeof data.type !== 'string') return;
+      dataLastSeen[conn.peer] = Date.now();
+      if (data.type === 'ping') { try { conn.send({ type: 'pong' }); } catch (e) {} return; }
+      if (data.type === 'pong') return;
       if (!rateOk(conn.peer, data.type)) return;
+      if (data.type === 'text-ack') {
+        var ackId = String(data.id || '');
+        if (pendingTextAcks[ackId]) {
+          clearTimeout(pendingTextAcks[ackId].timer); delete pendingTextAcks[ackId];
+          $('familySendResult').textContent = 'おうちに届きました（' + fmtTime(new Date()) + '）';
+        }
+        return;
+      }
+      if (data.type === 'call-ended') { handleCallEndedSignal(conn.peer, data); return; }
       if (data.type === 'caption' || data.type === 'text') {
-        data = { type: data.type, text: sanitizeText(data.text), final: !!data.final, from: /-elder$/.test(conn.peer || '') ? 0 : contactFromPeer(conn.peer) };
+        data = { type: data.type, text: sanitizeText(data.text), final: !!data.final, id: String(data.id || '').slice(0, 64), from: /-elder$/.test(conn.peer || '') ? 0 : contactFromPeer(conn.peer) };
         if (!data.text) return;
       }
       if (data.type === 'media-state') { showPeerMediaState(conn.peer, !!data.camera, !!data.mic); return; }
@@ -784,9 +811,18 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
         return;
       }
       if (role === 'elder' && (data.type === 'caption' || data.type === 'text')) {
+        if (data.type === 'text' && data.id) {
+          try { conn.send({ type: 'text-ack', id: data.id }); } catch (e) {}   // 届いた確認を返す
+          if (seenTextIds.indexOf(data.id) >= 0) return;   // 再送分は二重に表示しない
+          seenTextIds.push(data.id); if (seenTextIds.length > 100) seenTextIds.shift();
+        }
         showElderCaption(data.text || '', data.type === 'text' ? true : !!data.final, contactLabel(contactFromPeer(conn.peer)));
+        if (data.type === 'text' && activeCallCount() === 0) {
+          // 通話していないときの文字は、待受画面で大きく点滅させて気づけるようにする（音は出さない）
+          var lm = $('elderLastMsg'); lm.classList.remove('msg-flash'); void lm.offsetWidth; lm.classList.add('msg-flash');
+        }
         // 参加者全員の端末に出すため、送り主以外の家族へ中継する
-        broadcastDataExcept(conn.peer, { type: data.type, text: data.text || '', final: data.type === 'text' ? true : !!data.final, from: contactFromPeer(conn.peer) });
+        broadcastDataExcept(conn.peer, { type: data.type, text: data.text || '', final: data.type === 'text' ? true : !!data.final, id: data.id, from: contactFromPeer(conn.peer) });
       }
       if (role === 'family' && data.type === 'presence') {
         var clean = {};
@@ -811,30 +847,58 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
       }
     });
     conn.on('close', function () {
-      if (dataConns[conn.peer] === conn) delete dataConns[conn.peer];
-      if (pendingConns[conn.peer] === conn) delete pendingConns[conn.peer];
+      if (dataConns[conn.peer] === conn) { delete dataConns[conn.peer]; delete dataLastSeen[conn.peer]; }
+      if (pendingConns[conn.peer] === conn) { delete pendingConns[conn.peer]; delete pendingSince[conn.peer]; }
       if (role === 'elder') elderPresenceChanged();
       if (role === 'family') renderFamilyPresence();
     });
     conn.on('error', function (err) {
       // 失敗した接続が残っていると次の接続を作れなくなるので外す（次回 ensureData で作り直せる）
-      if (pendingConns[conn.peer] === conn) delete pendingConns[conn.peer];
-      if (dataConns[conn.peer] === conn) delete dataConns[conn.peer];
+      if (pendingConns[conn.peer] === conn) { delete pendingConns[conn.peer]; delete pendingSince[conn.peer]; }
+      if (dataConns[conn.peer] === conn) { delete dataConns[conn.peer]; delete dataLastSeen[conn.peer]; }
+      // 相手がまだ開いていないだけのエラーで画面を騒がせない（文字はキューで待つ）
+      if (err && err.type === 'peer-unavailable') return;
       if (role === 'family') setFamilyStatus(friendlyError(err));
       if (role === 'elder') setElderStatus(friendlyError(err));
     });
   }
+  function dropDataConn(peerId) {
+    var c = dataConns[peerId], p = pendingConns[peerId];
+    delete dataConns[peerId]; delete pendingConns[peerId];
+    delete pendingSince[peerId]; delete dataLastSeen[peerId];
+    if (c) { try { c.close(); } catch (e) {} }
+    if (p && p !== c) { try { p.close(); } catch (e) {} }
+  }
   function ensureData(peerId) {
     var c = dataConns[peerId];
     if (c && c.open) return c;
+    if (c && !c.open) dropDataConn(peerId);
     var p = pendingConns[peerId];
-    if (p) return p;
-    if (!peer) return null;
+    if (p) {
+      // 開かないまま固まった接続は捨てて作り直す（これが残ると二度とつながらない）
+      if (Date.now() - (pendingSince[peerId] || 0) < 15000) return p;
+      dropDataConn(peerId);
+    }
+    if (!peer || peer.destroyed || peer.disconnected) return null;
     var conn = peer.connect(peerId, { reliable: true });
     pendingConns[peerId] = conn;
+    pendingSince[peerId] = Date.now();
     wireData(conn);
     return conn;
   }
+  // データ接続の見張り: ping/pong で死んだ接続を見つけ、家族側はおうちへの接続を保ち続ける。
+  // これで通話していないときでも文字がすぐ届く。
+  setInterval(function () {
+    if (!peer || peer.destroyed || peer.disconnected || !role) return;
+    var now = Date.now();
+    for (var k in dataConns) {
+      var c = dataConns[k];
+      if (!c || !c.open) { dropDataConn(k); continue; }
+      if (now - (dataLastSeen[k] || now) > 30000) { dropDataConn(k); ensureData(k); continue; }
+      try { c.send({ type: 'ping' }); } catch (e) { dropDataConn(k); ensureData(k); }
+    }
+    if (role === 'family') ensureData(elderPeerId());
+  }, 10000);
   function persistQueue() {
     try { localStorage.setItem('mimamoriQueue', JSON.stringify(dataQueue)); } catch (e) {}
   }
@@ -860,6 +924,9 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
   // 戻り値: 'sent'（送信済み） | 'queued'（接続待ちでキュー入り） | 'none'（送る手段なし）
   function sendOrQueueData(peerId, obj) {
     var c = dataConns[peerId];
+    if (c && c.open && Date.now() - (dataLastSeen[peerId] || Date.now()) > 30000) {
+      dropDataConn(peerId); c = null;   // 見かけだけ開いている死んだ接続へ送らない
+    }
     if (c && c.open) {
       try { c.send(obj); return 'sent'; }
       catch (e) { delete dataConns[peerId]; }   // 見かけだけ開いている壊れた接続は外して作り直す
@@ -867,6 +934,7 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
     var conn = ensureData(peerId);
     if (conn) {
       if (!dataQueue[peerId]) dataQueue[peerId] = [];
+      if (obj.id && dataQueue[peerId].some(function (o) { return o.id === obj.id; })) return 'queued';
       dataQueue[peerId].push(obj);
       if (dataQueue[peerId].length > 50) dataQueue[peerId].shift();   // キューの上限 (古いものから落とす)
       persistQueue();
@@ -1032,7 +1100,6 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
     try { localStorage.setItem('mimamoriCode', roomCode); } catch (e) {}
     showScreen('screen-family');
     $('familyTitle').textContent = contactName(n) + 'さんの画面';
-    initSpeech();
     // Peer はメディア取得を待たずにすぐ作る（メディア取得が固まっても着信を取りこぼさないため）。
     // メディアは並行して先読みし、取れたらプレビューに載る。
     peer = new Peer(famPeerId(n), PEER_CONFIG);
@@ -1046,10 +1113,12 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
     peer.on('connection', function (conn) { wireData(conn); });
     peer.on('call', function (call) { familyIncoming(call); });
     peer.on('error', function (err) {
-      if (err && err.type === 'peer-unavailable' && callingOut) {
-        familyCallEnded();
-        setFamilyStatus(homeLabel() + 'が まだ開いていないようです。' + homeLabel() + 'の画面が開いてから、もう一度かけてください。');
-        return;
+      if (err && err.type === 'peer-unavailable') {
+        if (callingOut) {
+          familyCallEnded();
+          setFamilyStatus(homeLabel() + 'が まだ開いていないようです。' + homeLabel() + 'の画面が開いてから、もう一度かけてください。');
+        }
+        return;   // データ接続の相手不在は静かに待つ（文字はキューで届く）
       }
       handlePeerError(err, setFamilyStatus);
     });
@@ -1077,15 +1146,12 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
     setFamilyStatus('じゅんびをしています…');
     readyStream(3000).then(function (stream) {
       if (seq !== callSeq) return; // その間に通話が終わっている
-      if (!stream) {
-        callingOut = false;
-        familyShowCallUI(false);
-        setFamilyStatus('カメラとマイクが使えませんでした。ブラウザの「許可」を確認してから、もう一度お試しください。');
-        return;
-      }
-      try { mediaCall = peer.call(elderPeerId(), stream); }
-      catch (e) { callingOut = false; familyShowCallUI(false); setFamilyStatus('接続で問題が起きました。もう一度お試しください。'); return; }
-      setFamilyStatus('呼んでいます…相手が出るのを待っています。');
+      var cid = 'c' + Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
+      try { mediaCall = peer.call(elderPeerId(), stream || new MediaStream(), { metadata: { callId: cid } }); }
+      catch (e2) { mediaCall = null; }
+      if (mediaCall) mediaCall._callId = cid;
+      if (!mediaCall) { callingOut = false; familyShowCallUI(false); setFamilyStatus('接続で問題が起きました。もう一度お試しください。'); return; }
+      setFamilyStatus(stream ? '呼んでいます…相手が出るのを待っています。' : 'カメラは使えませんが、呼んでいます…相手の映像と声、文字の送信は使えます。');
       wireMediaCall(mediaCall, function (remote) {
         playRemote($('familyRemoteVideo'), remote);
         $('btnFamilyHangup').classList.remove('hidden');
@@ -1095,16 +1161,9 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
   }
   function familyCallEnded() {
     callSeq++;
-    if (mediaCall) { try { mediaCall.close(); } catch (e) {} }
+    if (mediaCall) { sendCallEnded(elderPeerId(), mediaCall); try { mediaCall.close(); } catch (e) {} }
     mediaCall = null;
     callingOut = false;
-    // 通話が終わったら字幕マイクも必ず止める (切った後の声が おうちに届かないように)
-    if (micOn) {
-      micOn = false;
-      try { if (recognition) recognition.stop(); } catch (e) {}
-      $('btnMicToggle').textContent = '字幕マイク：オフ';
-      $('familyCapStatus').textContent = '';
-    }
     $('familyRemoteVideo').srcObject = null;
     familyShowCallUI(false);
     if (!showScreenIs('screen-family-incoming')) showScreen('screen-family');
@@ -1115,10 +1174,15 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
 
   // おうち → 家族 への着信
   function familyIncoming(call) {
-    if (mediaCall || incomingCall || callingOut) {
-      if (callingOut && !mediaCall) glareWith = 1;   // おうちも かけていた (同時発信)
+    if (callingOut && !mediaCall) {
+      glareWith = 1;   // おうちも かけていた (同時発信)
       try { call.close(); } catch (e) {} return;
-    }   // こちらから発信中は着信と取り違えない
+    }
+    if (mediaCall || incomingCall) {
+      // 古い通話・着信が残っていても、新しい着信を優先する（2回目を受けられるように）
+      if (incomingCall) { try { incomingCall.close(); } catch (e) {} incomingCall = null; }
+      if (mediaCall) familyCallEnded();
+    }
     incomingCall = call;
     playRingtone();
     watchIncomingClose(call, 'screen-family');
@@ -1173,12 +1237,10 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
 
   /* ---------- 家族側：音声認識（字幕） ---------- */
   function initSpeech() {
+    // 家族側はマイクを求めないため、音声認識字幕は使わない（文字送信のみ）
+    return;
     var SR = window.SpeechRecognition || window.webkitSpeechRecognition;
-    if (!SR) {
-      $('familyCapStatus').textContent = '字幕はChromeで使えます';
-      $('btnMicToggle').disabled = true;
-      return;
-    }
+    if (!SR) return;
     if (recognition) return;
     recognition = new SR();
     recognition.lang = 'ja-JP';
@@ -1203,7 +1265,7 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
     recognition.onerror = function (e) {
       if (e.error === 'not-allowed') {
         $('familyCapStatus').textContent = 'マイクの許可が必要です';
-        micOn = false; $('btnMicToggle').textContent = '字幕マイク：オフ';
+        micOn = false; 
       }
     };
   }
@@ -1212,12 +1274,12 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
     if (micOn) {
       micOn = false;
       try { recognition.stop(); } catch (e) {}
-      $('btnMicToggle').textContent = '字幕マイク：オフ';
+      
       $('familyCapStatus').textContent = '';
     } else {
       micOn = true;
       try { recognition.start(); } catch (e) {}
-      $('btnMicToggle').textContent = '字幕マイク：オン';
+      
       $('familyCapStatus').textContent = '聞き取り中…';
     }
   }
@@ -1252,6 +1314,7 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
         setElderStatus(contactLabel(n) + 'は まだ出られないようです。');
         return;
       }
+      if (err && err.type === 'peer-unavailable') return;
       handlePeerError(err, setElderStatus);
     });
     peer.on('disconnected', function () { setElderStatus('接続が切れました。そのまま待っていてください。'); try { peer.reconnect(); } catch (e) {} });
@@ -1311,6 +1374,8 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
   }
   function rebuildAudioMix() {
     if (!audioCtx || !localMixSrc) return;
+    // 1対1のときは元の音声トラックをそのまま送る（ミックス用AudioContextが止まっていると無音になるため）
+    if (activeCallCount() < 2 || audioCtx.state !== 'running') return;
     try { localMixSrc.disconnect(); } catch (e) {}
     for (var k in remoteMixSrc) { try { remoteMixSrc[k].disconnect(); } catch (e) {} }
     for (var n in mediaCalls) {
@@ -1339,14 +1404,81 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
     delete mixDest[n];
     rebuildAudioMix();
   }
+  // 相手が切っても PeerJS の 'close' が届かないことがある。そのまま残ると
+  // 「通話中」の状態が固まり、2回目の着信・発信ができなくなるため、
+  // ICE/接続状態の変化でも通話終了を検出する。
+  function watchCallEnd(call, finish) {
+    var graceTimer = null, attachTimer = null, tries = 0;
+    function check() {
+      var pc = call.peerConnection;
+      if (!pc) return;
+      var ice = pc.iceConnectionState, cs = pc.connectionState;
+      if (ice === 'failed' || ice === 'closed' || cs === 'failed' || cs === 'closed') { finish(); return; }
+      if (ice === 'disconnected' || cs === 'disconnected') {
+        if (!graceTimer) graceTimer = setTimeout(function () {
+          graceTimer = null;
+          var pc2 = call.peerConnection;
+          if (pc2 && (pc2.iceConnectionState === 'disconnected' || pc2.iceConnectionState === 'failed' ||
+                      pc2.connectionState === 'disconnected' || pc2.connectionState === 'failed')) finish();
+        }, 6000);
+      } else if (graceTimer) { clearTimeout(graceTimer); graceTimer = null; }
+    }
+    function attach() {
+      var pc = call.peerConnection;
+      if (pc && pc.addEventListener) {
+        pc.addEventListener('iceconnectionstatechange', check);
+        pc.addEventListener('connectionstatechange', check);
+        check();
+      } else if (++tries < 40) attachTimer = setTimeout(attach, 500);
+    }
+    attach();
+    return function () { if (graceTimer) clearTimeout(graceTimer); if (attachTimer) clearTimeout(attachTimer); };
+  }
+  function callIdOf(call) { return (call && (call._callId || (call.metadata && call.metadata.callId))) || ''; }
+  // 切ったことをデータ接続でも知らせる（キューには入れない。古い通知で次の通話を切らないため）
+  function sendCallEnded(peerId, call) {
+    sendDataTo(peerId, { type: 'call-ended', callId: callIdOf(call) });
+  }
+  function handleCallEndedSignal(fromPeerId, data) {
+    var cid = String((data && data.callId) || '');
+    if (role === 'elder') {
+      var n = contactFromPeer(fromPeerId);
+      if (incomingCall && incomingFrom === n && (!cid || !callIdOf(incomingCall) || cid === callIdOf(incomingCall))) {
+        var ic = incomingCall; incomingCall = null; incomingFrom = 0;
+        try { ic.close(); } catch (e) {}
+        if (activeCallCount() === 0) { showScreen('screen-elder-standby'); setElderStatus('まっています。でんわを待っています。'); }
+        return;
+      }
+      if (mediaCalls[n] && (!cid || !callIdOf(mediaCalls[n]) || cid === callIdOf(mediaCalls[n]))) {
+        var mc = mediaCalls[n];
+        try { mc.close(); } catch (e) {}
+        finishElderCall(n, mc);
+      }
+    }
+    if (role === 'family') {
+      var cur = mediaCall || incomingCall;
+      if (cur && (!cid || !callIdOf(cur) || cid === callIdOf(cur))) {
+        if (incomingCall && incomingCall !== mediaCall) { try { incomingCall.close(); } catch (e) {} incomingCall = null; }
+        familyCallEnded();
+      } else if (callingOut && !mediaCall) familyCallEnded();
+    }
+  }
   function wireElderCall(n, call) {
     watchIce(call, setElderCallStatus); sendMediaState();
     var ended = false; var gotStream = false;
+    var stopWatch = null;
+    function finishOnce() {
+      if (ended) return; ended = true; clearTimeout(ringTimer);
+      if (stopWatch) stopWatch();
+      finishElderCall(n, call);
+    }
+    // 応答したのに映像が来ない通話（相手が切った等）は30秒で終わらせ、次を受けられるようにする
     var ringTimer = setTimeout(function () {
-      if (!ended && !gotStream) { ended = true; try { call.close(); } catch (e) {} finishElderCall(n, call); }
-    }, 60000);
+      if (!gotStream) { try { call.close(); } catch (e) {} finishOnce(); }
+    }, 30000);
+    stopWatch = watchCallEnd(call, finishOnce);
     call.on('stream', function (remote) {
-      gotStream = true; clearTimeout(ringTimer); callingOut = false; pendingOut = 0;
+      gotStream = true; call._gotStream = true; clearTimeout(ringTimer); callingOut = false; pendingOut = 0;
       addElderTile(n, remote);
       ensureAudioCtx();
       if (audioCtx) { try { remoteMixSrc[n] = audioCtx.createMediaStreamSource(remote); } catch (e) {} }
@@ -1355,12 +1487,13 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
       elderPresenceChanged();
       setElderCallStatus('通話中です');
     });
-    call.on('close', function () { if (!ended) { ended = true; clearTimeout(ringTimer); finishElderCall(n, call); } });
-    call.on('error', function () { if (!ended) { ended = true; clearTimeout(ringTimer); finishElderCall(n, call); } });
+    call.on('close', finishOnce);
+    call.on('error', finishOnce);
   }
   function finishElderCall(n, call) {
     if (mediaCalls[n] !== call) return;
     delete mediaCalls[n];
+    if (incomingCall === call) { incomingCall = null; incomingFrom = 0; }
     removeElderTile(n);
     dropAudioMixFor(n);
     if (mediaCall === call) mediaCall = null;
@@ -1372,6 +1505,12 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
 
   // 家族 → 高齢者 への着信（誰からか表示する）
   function watchIncomingClose(call, backScreen) {
+    call.on('error', function () {
+      if (incomingCall === call) {
+        incomingCall = null; incomingFrom = 0;
+        if (activeCallCount() === 0) showScreen(backScreen);
+      }
+    });
     call.on('close', function () {
       if (incomingCall === call) {
         incomingCall = null; incomingFrom = 0;
@@ -1389,7 +1528,14 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
   }
   function elderIncoming(call) {
     var fromN = contactFromPeer(call.peer);
-    if (mediaCalls[fromN]) { try { call.close(); } catch (e) {} return; }        // 同じ人とは二重に繋がない
+    if (mediaCalls[fromN]) {
+      // 同じ人からの新しい着信は、古い通話が残っていてもそちらを終わらせて受ける
+      // （切断が伝わらず「通話中」が残ると、2回目が二度とかからなくなるため）
+      var stale = mediaCalls[fromN];
+      try { stale.close(); } catch (e) {}
+      finishElderCall(fromN, stale);
+    }
+    if (incomingCall && incomingFrom === fromN) { try { incomingCall.close(); } catch (e) {} incomingCall = null; incomingFrom = 0; }
     if (activeCallCount() >= 3) { try { call.close(); } catch (e) {} return; }   // 同時は最大3人まで
     if (callingOut && pendingOut === fromN) {
       // 同時発信がぶつかったら、かかってきた方に出る (かけ直しはしない)
@@ -1415,8 +1561,9 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
     var remain = 3;
     cd.textContent = 'まもなく つながります';
     cd.classList.remove('hidden');
+    var thisCall = call;
     var cdTimer = setInterval(function () {
-      if (!incomingCall) { clearInterval(cdTimer); cd.classList.add('hidden'); return; }
+      if (incomingCall !== thisCall) { clearInterval(cdTimer); cd.classList.add('hidden'); return; }
       remain--;
       if (remain <= 0) { clearInterval(cdTimer); cd.classList.add('hidden'); elderAnswer(); }
     }, 1000);
@@ -1479,7 +1626,8 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
   }
   function endElderCall() {
     callSeq++;
-    for (var k in mediaCalls) { try { mediaCalls[k].close(); } catch (e) {} }
+    if (incomingCall) { try { incomingCall.close(); } catch (e) {} incomingCall = null; incomingFrom = 0; }
+    for (var k in mediaCalls) { sendCallEnded(famPeerId(k), mediaCalls[k]); try { mediaCalls[k].close(); } catch (e) {} }
     mediaCalls = {};
     mixDest = {}; remoteMixSrc = {};
     if (mediaCall) { try { mediaCall.close(); } catch (e) {} }
@@ -1505,13 +1653,20 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
     watchIce(call, setFamilyStatus); sendMediaState();
     var ended = false;
     var gotStream = false;
-    // 呼び出しが60秒つながらなければ自動で終わらせる (「呼んでいます」のまま固まらないように)
+    var stopWatch = null;
+    function finishOnce() {
+      if (ended) return; ended = true; clearTimeout(ringTimer);
+      if (stopWatch) stopWatch();
+      onEnd();
+    }
+    // 呼び出しが45秒つながらなければ自動で終わらせる (「呼んでいます」のまま固まらないように)
     var ringTimer = setTimeout(function () {
-      if (!ended && !gotStream) { ended = true; try { call.close(); } catch (e) {} onEnd(); }
-    }, 60000);
-    call.on('stream', function (remote) { gotStream = true; clearTimeout(ringTimer); callingOut = false; onStream(remote); });
-    call.on('close', function () { if (!ended) { ended = true; clearTimeout(ringTimer); onEnd(); } });
-    call.on('error', function () { if (!ended) { ended = true; clearTimeout(ringTimer); onEnd(); } });
+      if (!gotStream) { try { call.close(); } catch (e) {} finishOnce(); }
+    }, 45000);
+    stopWatch = watchCallEnd(call, finishOnce);
+    call.on('stream', function (remote) { gotStream = true; call._gotStream = true; clearTimeout(ringTimer); callingOut = false; onStream(remote); });
+    call.on('close', finishOnce);
+    call.on('error', finishOnce);
   }
 
   /* ---------- 画面遷移・ボタン ---------- */
@@ -1525,6 +1680,9 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
     for (var k2 in pendingConns) { try { pendingConns[k2].close(); } catch (e) {} }
     dataConns = {};
     pendingConns = {};
+    pendingSince = {}; dataLastSeen = {};
+    for (var ak in pendingTextAcks) clearTimeout(pendingTextAcks[ak].timer);
+    pendingTextAcks = {};
     dataQueue = {};
     persistQueue();
     mediaPromise = null;
@@ -1537,7 +1695,7 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
     try { if (peer) peer.destroy(); } catch (e) {}
     peer = null; mediaCall = null; incomingCall = null;
     callingOut = false; currentPartner = 0; incomingFrom = 0;
-    if (micOn) toggleMic();
+    micOn = false; try { if (recognition) recognition.stop(); } catch (e) {}
     if (localStream) { try { localStream.getTracks().forEach(function (t) { t.stop(); }); } catch (e) {} localStream = null; mediaPromise = null; }
     role = null; myContact = 0;
     try { localStorage.removeItem('mimamoriResume'); } catch (e) {}
@@ -1585,10 +1743,35 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
   $('btnFamilyHangup').addEventListener('click', function () { if (mediaCall) mediaCall.close(); familyCallEnded(); });
   $('btnFamilyAnswer').addEventListener('click', familyAnswer);
   $('btnFamilyDecline').addEventListener('click', familyDecline);
+  function armTextAck(id) {
+    var entry = pendingTextAcks[id]; if (!entry) return;
+    entry.timer = setTimeout(function () {
+      var e2 = pendingTextAcks[id]; if (!e2) return;
+      e2.tries++;
+      if (e2.tries <= 2) {
+        // 届いた確認が来ない接続は死んでいる可能性があるので、作り直して同じIDで送り直す
+        dropDataConn(elderPeerId());
+        sendOrQueueData(elderPeerId(), e2.obj);
+        $('familySendResult').textContent = 'つなぎ直して送っています…';
+        armTextAck(id);
+      } else {
+        delete pendingTextAcks[id];
+        if (!dataQueue[elderPeerId()]) dataQueue[elderPeerId()] = [];
+        if (!dataQueue[elderPeerId()].some(function (o) { return o.id === e2.obj.id; })) dataQueue[elderPeerId()].push(e2.obj);
+        persistQueue();
+        ensureData(elderPeerId());
+        $('familySendResult').textContent = 'まだ届いていません。おうちの画面が開いたら送ります。';
+      }
+    }, 6000);
+  }
   $('btnSendText').addEventListener('click', function () {
     var v = $('familyTextInput').value.trim();
     if (!v) return;
-    var r = sendOrQueueData(elderPeerId(), { type: 'text', text: v, from: myContact });
+    var mid = 't' + Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
+    var obj = { type: 'text', text: v, from: myContact, id: mid };
+    pendingTextAcks[mid] = { obj: obj, tries: 0, timer: null };
+    armTextAck(mid);
+    var r = sendOrQueueData(elderPeerId(), obj);
     var res = $('familySendResult');
     if (r === 'sent') {
       showFamilyMessage({ type: 'text', text: v, from: myContact });
@@ -1606,7 +1789,6 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
       res.textContent = 'まだ じゅんびができていません。少し待ってから送ってください。（入力した文字は消えていません）';
     }
   });
-  $('btnMicToggle').addEventListener('click', toggleMic);
   $('familyTextInput').addEventListener('keydown', function (ev) { if (ev.key === 'Enter') $('btnSendText').click(); });
   /* ---------- 初期化 ---------- */
   /* ==================================================
