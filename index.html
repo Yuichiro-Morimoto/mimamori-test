@@ -512,7 +512,8 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
   var glareWith = 0;             // 同時発信がぶつかった相手の連絡先番号 (0=なし)
   var mediaCalls = {};
   var peerCalls = {};            // 家族側：他の家族との映像通話 (連絡先番号 -> 通話)
-  var dummyStreamCache = null;           // 高齢者側：連絡先番号 -> 通話 (おうち中心の複数通話)
+  var dummyStreamCache = null;
+  var stage = '起動';   // エラー時に「どの段階で失敗したか」を出すため           // 高齢者側：連絡先番号 -> 通話 (おうち中心の複数通話)
   var pendingOut = 0;            // 高齢者側：発信の応答待ちの連絡先番号
   var localStream = null;
   var familyAudioCtx = null;   // 家族側：おうちの声を出すためのAudioContext（発信・応答のタップで解錠）
@@ -750,11 +751,16 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
 
   /* ---------- PeerJS エラーをやさしい日本語に ---------- */
   function friendlyError(err) {
-    var t = (err && err.type) || '';
-    if (t === 'peer-unavailable') return '相手がまだ じゅんびできていないようです。相手の画面が開いているか、接続コードが同じか、確認してください。';
-    if (t === 'unavailable-id') return 'その 接続コード は ほかの人が使っています。別の 接続コード に変えてください。';
-    if (t === 'network' || t === 'server-error') return 'インターネットへの接続で問題が起きました。少し待つと自動でつなぎ直します。';
-    return '接続で問題が起きました（' + t + '）。少し待ってから もう一度お試しください。';
+    var t = (err && err.type) || 'unknown';
+    var advice;
+    if (t === 'peer-unavailable') advice = '相手の画面が開いていないか、接続コードが違う可能性があります。相手の画面とコードを確認してください。';
+    else if (t === 'unavailable-id') advice = '同じ名前の画面が別のタブ・端末で開いている可能性があります。古いタブを閉じてください。';
+    else if (t === 'network' || t === 'server-error' || t === 'socket-error' || t === 'socket-closed') advice = 'インターネット接続の問題です。Wi-Fi／電波を確認してください。自動でつなぎ直します。';
+    else if (t === 'negotiation-failed') advice = '映像の交渉に失敗しました。同時にかけ合ったか、回線の相性です。少し待って、片方だけがかけ直してください。文字はそのまま使えます。';
+    else if (t === 'browser-incompatible') advice = 'このブラウザでは使えません。Safari／Chromeの最新版で開いてください。';
+    else if (t === 'invalid-id' || t === 'invalid-key') advice = '接続コードの問題です。ペアリング設定を確認してください。';
+    else advice = '少し待ってから もう一度お試しください。直らないときは画面を開き直してください。';
+    return '問題が起きました。' + advice + '（エラー: ' + t + '／段階: ' + stage + '）';
   }
   // 同じIDがまだ解放されていない (再読み込み直後など) ときは、少し待って自動で開き直す
   function handlePeerError(err, setStatus) {
@@ -1158,7 +1164,7 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
     roomCode = normalizeCode($('roomCode').value);
     if (!roomCode) { setPairCode(genPairCode()); pairJustCreated = true; }
     if (!/^[A-Za-z0-9]+$/.test(roomCode) || roomCode.length < 8) { var nt2 = $('startNote'); nt2.textContent = 'コードが正しくありません。「ペアリング設定」から参加し直してください。'; nt2.classList.remove('hidden'); return; }
-    role = 'family';
+    role = 'family'; stage = '家族側の開始';
     myContact = n;
     saveResume();
     pruneQueue();
@@ -1202,6 +1208,7 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
 
   // 家族 → おうち へ発信
   function familyCall() {
+    stage = '発信';
     unlockFamilyAudio();
     if (!peer || mediaCall || callingOut) return;
     if (!peer.open) {
@@ -1326,6 +1333,7 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
     showScreen('screen-family-incoming');
   }
   function familyAnswer() {
+    stage = '応答';
     unlockFamilyAudio();
     var btn = $('btnFamilyAnswer');
     if (!incomingCall) {
@@ -1383,7 +1391,7 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
     roomCode = normalizeCode($('roomCode').value);
     if (!roomCode) { var nt = $('startNote'); nt.textContent = 'まだ設定が終わっていません。家族のスマホの「ペアリング設定」にある おうち用QRコードを、このタブレットのカメラで読み取ってください。'; nt.classList.remove('hidden'); return; }
     if (!/^[A-Za-z0-9]+$/.test(roomCode) || roomCode.length < 8) { var nt2 = $('startNote'); nt2.textContent = 'コードが正しくありません。家族に設定してもらってください。'; nt2.classList.remove('hidden'); return; }
-    role = 'elder';
+    role = 'elder'; stage = 'おうち側の開始';
     saveResume();
     pruneQueue();
     try { localStorage.setItem('mimamoriCode', roomCode); } catch (e) {}
@@ -1617,6 +1625,7 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
     }, 90000);
   }
   function elderIncoming(call) {
+    stage = '着信';
     var fromN = contactFromPeer(call.peer);
     if (mediaCalls[fromN]) {
       // 同じ人からの新しい着信は、古い通話が残っていてもそちらを終わらせて受ける
@@ -1674,6 +1683,7 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
     } catch (e) {}
   }
   function elderAnswer() {
+    stage = '応答（おうち）';
     if (!incomingCall) {
       // 着信オブジェクトが無いのに画面だけ出ている等の不整合でも、無言で終わらせない
       var note = $('elderIncomingNote');
