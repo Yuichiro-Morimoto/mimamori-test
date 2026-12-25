@@ -224,19 +224,6 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
   }
   #elderCallInfo .presence-bar { margin: 0; }
   #elderCallInfo .p-chip { font-size: 17px; padding: 3px 12px; border-width: 2px; }
-  /* 反応ボタン＋切るボタンは情報帯の下に1列 */
-  #elderCallActions {
-    flex: 0 0 auto; display: flex; gap: 8px; align-items: stretch;
-    background: #fdfdf8; padding: 0 12px 10px;
-  }
-  #elderCallActions .reactions { flex: 1 1 auto; margin: 0; }
-  #elderCallActions .reactions button { font-size: clamp(22px, 3.4vw, 32px); padding: 12px 0; }
-  #elderCallActions #btnElderHangup {
-    flex: 0 0 auto; width: auto; margin: 0; padding: 12px 26px;
-    font-size: clamp(22px, 3.4vw, 32px);
-  }
-  #elderKbSlotCall { flex: 0 1 auto; overflow-y: auto; background: #fdfdf8; }
-  #elderKbSlotCall:empty { display: none; }
 </style>
 </head>
 <body>
@@ -403,15 +390,6 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
     <div id="elderPresenceCall" class="presence-bar"></div>
     <p id="elderCallStatus" class="status">つないでいます…</p>
   </div>
-  <div id="elderCallActions">
-    <div class="reactions">
-      <button class="js-reaction" data-text="はい">はい</button>
-      <button class="js-reaction" data-text="いいえ">いいえ</button>
-      <button class="js-reaction" data-text="わからない">わからない</button>
-    </div>
-    <button id="btnElderHangup" class="btn btn-hangup">でんわを切る</button>
-  </div>
-  <div id="elderKbSlotCall"></div>
 </div>
 
 <!-- ============ 家族側：着信画面 ============ -->
@@ -880,8 +858,7 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
     document.body.appendChild(wrap);
     setInterval(function () {
       if (!kbEnabled) { wrap.classList.add('hidden'); return; }
-      var slot = !$('screen-elder-call').classList.contains('hidden') ? $('elderKbSlotCall')
-               : !$('screen-elder-standby').classList.contains('hidden') ? $('elderKbSlotStandby') : null;
+      var slot = !$('screen-elder-standby').classList.contains('hidden') ? $('elderKbSlotStandby') : null;
       if (slot) { if (wrap.parentNode !== slot) slot.appendChild(wrap); wrap.classList.remove('hidden'); }
       else wrap.classList.add('hidden');
     }, 600);
@@ -1704,7 +1681,6 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
   });
   $('btnAnswer').addEventListener('click', elderAnswer);
   $('btnDecline').addEventListener('click', elderDecline);
-  $('btnElderHangup').addEventListener('click', function () { if (mediaCall) mediaCall.close(); endElderCall(); });
 
   /* ---------- 初期化 ---------- */
   /* ==================================================
