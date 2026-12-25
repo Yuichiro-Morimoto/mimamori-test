@@ -381,7 +381,7 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
     <p><strong style="font-size:32px;">2</strong>　自分の名前を押す</p>
     <p><strong style="font-size:32px;">3</strong>　「でんわをかける」を押す</p>
     <p><strong style="font-size:32px;">4</strong>　おうちの顔が見えたら、そのまま話せます</p>
-    <p style="font-size:21px;">家族側はマイクを使いません。伝えたいことは文字で送ると、おうちの画面に大きく出ます。通話していないときでも、文字だけ送れます。おうちの声は家族側に聞こえます。</p>
+    <p style="font-size:21px;">家族が1人のときはマイクを使いません。伝えたいことは文字で送ると、おうちの画面に大きく出ます（おうちに家族の声は出ません）。通話していないときでも、文字だけ送れます。おうちの声は家族側に聞こえます。家族が2人以上で参加しているときは、家族同士はマイクとスピーカーで声が通ります（そのときだけマイクの許可を求めます）。</p>
   </div>
 
   <h2 style="font-size:30px;">おうちのタブレットは</h2>
@@ -457,6 +457,7 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
     <div id="familyPresence" class="presence-bar"></div>
     <button id="btnCall" class="btn btn-family">でんわをかける</button>
     <button id="btnFamilyHangup" class="btn btn-hangup hidden">切る</button>
+    <button id="btnFamilyMic" class="btn btn-small hidden">家族と声で話す（マイクを入れる）</button>
     <button id="btnFamilyBack" class="btn btn-small">もどる</button>
   </div>
   <div class="video-wrap" id="familyVideoWrap">
@@ -510,6 +511,9 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
   var localStream = null;
   var familyAudioCtx = null;   // 家族側：おうちの声を出すためのAudioContext（発信・応答のタップで解錠）
   var familyAudioSource = null;
+  var familyMicStream = null;    // 家族側：複数人通話のときだけ取るマイク（家族同士の音声用。おうちへは送らない）
+  var familyMicPromise = null;
+  var peerAudioSources = {};     // 家族側：他の家族の声を出すWebAudioソース（連絡先番号 -> ソース）
   var capHistory = [];           // 高齢者側：確定した字幕の履歴
 
   function $(id) { return document.getElementById(id); }
@@ -736,6 +740,116 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
   function stopFamilyAudio() {
     if (familyAudioSource) { try { familyAudioSource.disconnect(); } catch (e) {} familyAudioSource = null; }
   }
+  /* ---------- 家族同士の音声（複数人通話のときだけマイクを使う） ---------- */
+  // おうち向けの映像(localStream)には音声を混ぜない。家族同士の通話にだけ、
+  // 映像トラック＋マイク音声トラックを束ねた別ストリームを渡す。
+  // これで家族の声がおうち側に出ることはない（おうちへは文字・字幕で伝わる）。
+  function familyMicLive() {
+    return !!(familyMicStream && familyMicStream.getAudioTracks().some(function (t) { return t.readyState === 'live'; }));
+  }
+  function otherFamilyInCall() {
+    if (!lastPresence) return false;
+    for (var n = 1; n <= 3; n++) { if (n !== myContact && lastPresence[n] === 'call') return true; }
+    return false;
+  }
+  function updateFamilyMicButton() {
+    var b = $('btnFamilyMic'); if (!b) return;
+    var need = (role === 'family' && mediaCall && otherFamilyInCall() && !familyMicLive());
+    b.classList.toggle('hidden', !need);
+  }
+  function ensureFamilyMic() {
+    if (familyMicLive()) return Promise.resolve(familyMicStream);
+    if (familyMicPromise) return familyMicPromise;
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) { updateFamilyMicButton(); return Promise.resolve(null); }
+    var gum = function (c) { return navigator.mediaDevices.getUserMedia(c); };
+    familyMicPromise = gum({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true }, video: false })
+      .catch(function () { return gum({ audio: true, video: false }); })
+      .then(function (stream) {
+        familyMicPromise = null;
+        familyMicStream = stream;
+        updateFamilyMicButton();
+        // マイクが遅れて取れた場合、音声なしで始まった家族間通話を作り直して声を通す
+        restartPeerCallsWithMic();
+        return stream;
+      })
+      .catch(function (e) {
+        familyMicPromise = null;
+        lastMediaError = (e && e.name) || lastMediaError;
+        updateFamilyMicButton();   // ボタンからタップで再試行できるように出す
+        if (role === 'family' && mediaCall && otherFamilyInCall()) {
+          setFamilyStatus('家族同士の声のためにマイクの許可が必要です。「家族と声で話す」ボタンを押して許可してください。映像と文字、おうちの声はそのまま使えます。');
+        }
+        return null;
+      });
+    return familyMicPromise;
+  }
+  function stopFamilyMicIfUnused() {
+    for (var n in peerCalls) { if (peerCalls[n]) { updateFamilyMicButton(); return; } }
+    if (familyMicStream) {
+      try { familyMicStream.getTracks().forEach(function (t) { t.stop(); }); } catch (e) {}
+      familyMicStream = null;
+    }
+    updateFamilyMicButton();
+  }
+  // 家族同士の通話に渡すストリーム（映像＋マイク音声）。マイクがなければ映像のみ。
+  function peerStreamWithMic(base) {
+    var tracks = [];
+    var src = base || dummyStream();
+    if (src) { try { src.getVideoTracks().forEach(function (t) { tracks.push(t); }); } catch (e) {} }
+    if (!tracks.length) { try { dummyStream().getVideoTracks().forEach(function (t) { tracks.push(t); }); } catch (e) {} }
+    if (familyMicLive()) familyMicStream.getAudioTracks().forEach(function (t) { tracks.push(t); });
+    try { return new MediaStream(tracks); } catch (e) { return src; }
+  }
+  // マイク取得を少しだけ待つ（許可ダイアログ待ちで通話開始を止めすぎない）
+  function micReady(timeoutMs) {
+    return Promise.race([
+      ensureFamilyMic(),
+      new Promise(function (res) { setTimeout(function () { res(familyMicLive() ? familyMicStream : null); }, timeoutMs); })
+    ]);
+  }
+  // 他の家族の声はWebAudioで出す（タイル映像は消音のまま自動再生し、再生ボタンを出さない）
+  function playPeerAudio(n, stream) {
+    stopPeerAudio(n);
+    try {
+      unlockFamilyAudio();
+      if (familyAudioCtx && stream && stream.getAudioTracks && stream.getAudioTracks().length) {
+        var src = familyAudioCtx.createMediaStreamSource(stream);
+        src.connect(familyAudioCtx.destination);
+        peerAudioSources[n] = src;
+      }
+    } catch (e) {}
+  }
+  function stopPeerAudio(n) {
+    if (peerAudioSources[n]) { try { peerAudioSources[n].disconnect(); } catch (e) {} delete peerAudioSources[n]; }
+  }
+  // 音声なしで始まった家族間通話を、マイク付きで作り直す（両側同時の作り直しを避けるため番号でずらす）
+  function restartPeerCallsWithMic() {
+    if (role !== 'family' || !peer || !mediaCall || !familyMicLive()) return;
+    var targets = [];
+    for (var n = 1; n <= 3; n++) {
+      var c = peerCalls[n];
+      if (c && c !== 'pending' && !c._hasAudio) targets.push(n);
+    }
+    if (!targets.length) return;
+    setTimeout(function () {
+      targets.forEach(function (nn) {
+        var old = peerCalls[nn];
+        if (!mediaCall || !old || old === 'pending' || old._hasAudio) return;
+        delete peerCalls[nn];
+        try { old.close(); } catch (e) {}
+        removePeerTile(nn);
+        freshStream(5000).then(function (stream) {
+          if (!mediaCall || peerCalls[nn]) return;
+          var call = null;
+          try { call = peer.call(famPeerId(nn), peerStreamWithMic(stream), { metadata: { kind: 'family-peer' } }); } catch (e) {}
+          if (!call) return;
+          call._hasAudio = familyMicLive();
+          peerCalls[nn] = call;
+          wirePeerCall(nn, call);
+        });
+      });
+    }, 300 + myContact * 700);
+  }
   function resetAnswerButtons() {
     var b2 = $('btnFamilyAnswer'); b2.disabled = false; b2.textContent = 'でる';
   }
@@ -946,7 +1060,7 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
     var el = $('familyDiag'); if (!el || role !== 'family') return;
     var cam = !!(localStream && localStream.getVideoTracks().some(function (t) { return t.readyState === 'live'; }));
     var data = !!(dataConns[elderPeerId()] && dataConns[elderPeerId()].open);
-    el.textContent = '接続' + (peer && peer.open ? '○' : '×') + ' 文字' + (data ? '○' : '×') + ' カメラ' + (cam ? '○' : '×');
+    el.textContent = '接続' + (peer && peer.open ? '○' : '×') + ' 文字' + (data ? '○' : '×') + ' カメラ' + (cam ? '○' : '×') + ' マイク' + (familyMicLive() ? '○' : (otherFamilyInCall() ? '×' : '－'));
   }, 2000);
   // データ接続の見張り: ping/pong で死んだ接続を見つけ、家族側はおうちへの接続を保ち続ける。
   // これで通話していないときでも文字がすぐ届く。
@@ -1061,6 +1175,7 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
       else if (lastPresence && lastPresence[n]) st = lastPresence[n];
       bar.appendChild(makeChip(contactLabel(n) + (n === myContact ? '（あなた）' : ''), st));
     }
+    updateFamilyMicButton();
   }
 
   // 送り主以外へ中継する（字幕・文字を参加者全員の端末に出すため）
@@ -1201,6 +1316,7 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
   function familyCall() {
     stage = '発信';
     unlockFamilyAudio();
+    if (otherFamilyInCall()) ensureFamilyMic();   // 複数人通話に入るなら、タップの勢いでマイク許可を取る
     if (!peer || mediaCall || callingOut) return;
     if (!peer.open) {
       setFamilyStatus('つなぎ直しています…少し待ってください。');
@@ -1259,14 +1375,16 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
     var lab = document.createElement('div'); lab.className = 'tile-label'; lab.textContent = contactLabel(n);
     tile.appendChild(v); tile.appendChild(lab); wrap.appendChild(tile);
     playRemote(v, stream);
+    playPeerAudio(n, stream);   // 家族の声（複数人通話のときだけ音声トラックが来る）
   }
-  function removePeerTile(n) { var t = $('familyPeerTile' + n); if (t && t.parentNode) t.parentNode.removeChild(t); }
+  function removePeerTile(n) { stopPeerAudio(n); var t = $('familyPeerTile' + n); if (t && t.parentNode) t.parentNode.removeChild(t); }
   function wirePeerCall(n, call) {
     var ended = false;
     function finish() {
       if (ended) return; ended = true;
       if (peerCalls[n] === call) delete peerCalls[n];
       removePeerTile(n);
+      stopFamilyMicIfUnused();   // 家族間通話が全部終わったらマイクを止める（1人に戻ったらマイク不要）
     }
     watchCallEnd(call, finish);
     call.on('stream', function (remote) { addPeerTile(n, remote); });
@@ -1276,6 +1394,7 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
   function closePeerCalls() {
     for (var n in peerCalls) { try { peerCalls[n].close(); } catch (e) {} removePeerTile(n); }
     peerCalls = {};
+    stopFamilyMicIfUnused();
   }
   // おうちと通話中で、他の家族も参加していたら映像をつなぐ（番号の小さい方が発信して衝突を避ける）
   function maybeStartPeerCalls() {
@@ -1285,13 +1404,17 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
       if (lastPresence[n] !== 'call') continue;
       (function (nn) {
         peerCalls[nn] = 'pending';
-        freshStream(5000).then(function (stream) {
-          if (!mediaCall || peerCalls[nn] !== 'pending') { if (peerCalls[nn] === 'pending') delete peerCalls[nn]; return; }
+        // 家族同士は声も通す：マイクを取ってから発信する（許可待ちが長ければ映像だけで先に始める）
+        Promise.all([freshStream(5000), micReady(10000)]).then(function (r) {
+          var stream = r[0];
+          if (!mediaCall || peerCalls[nn] !== 'pending') { if (peerCalls[nn] === 'pending') { delete peerCalls[nn]; stopFamilyMicIfUnused(); } return; }
           var call = null;
-          try { call = peer.call(famPeerId(nn), stream || dummyStream(), { metadata: { kind: 'family-peer' } }); } catch (e) {}
-          if (!call) { delete peerCalls[nn]; return; }
+          try { call = peer.call(famPeerId(nn), peerStreamWithMic(stream), { metadata: { kind: 'family-peer' } }); } catch (e) {}
+          if (!call) { delete peerCalls[nn]; stopFamilyMicIfUnused(); return; }
+          call._hasAudio = familyMicLive();
           peerCalls[nn] = call;
           wirePeerCall(nn, call);
+          updateFamilyMicButton();
         });
       })(n);
     }
@@ -1301,9 +1424,11 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
     if (peerCalls[n] && peerCalls[n] !== 'pending') { try { peerCalls[n].close(); } catch (e) {} }
     peerCalls[n] = call;
     wirePeerCall(n, call);
-    freshStream(5000).then(function (stream) {
+    Promise.all([freshStream(5000), micReady(10000)]).then(function (r) {
       if (peerCalls[n] !== call) return;
-      try { call.answer(stream || dummyStream()); } catch (e) {}
+      call._hasAudio = familyMicLive();
+      try { call.answer(peerStreamWithMic(r[0])); } catch (e) {}
+      updateFamilyMicButton();
     });
   }
 
@@ -1326,6 +1451,7 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
   function familyAnswer() {
     stage = '応答';
     unlockFamilyAudio();
+    if (otherFamilyInCall()) ensureFamilyMic();   // 複数人通話に入るなら、タップの勢いでマイク許可を取る
     var btn = $('btnFamilyAnswer');
     if (!incomingCall) {
       var note = $('familyIncomingNote');
@@ -1834,6 +1960,10 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
   $('btnFamilyHangup').addEventListener('click', function () { if (mediaCall) mediaCall.close(); familyCallEnded(); });
   $('btnFamilyAnswer').addEventListener('click', familyAnswer);
   $('btnFamilyDecline').addEventListener('click', familyDecline);
+  $('btnFamilyMic').addEventListener('click', function () {
+    unlockFamilyAudio();
+    ensureFamilyMic().then(function () { maybeStartPeerCalls(); updateFamilyMicButton(); });
+  });
   function armTextAck(id) {
     var entry = pendingTextAcks[id]; if (!entry) return;
     entry.timer = setTimeout(function () {
