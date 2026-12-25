@@ -682,7 +682,11 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
   }
   // 発信・応答のタップ時にカメラを取り直す（自動再開時に取得が固まったままの端末対策）
   function freshStream(timeoutMs) {
-    if (localStream) return Promise.resolve(localStream);
+    if (localStream) {
+      var live = localStream.getTracks().some(function (t) { return t.readyState === 'live'; });
+      if (live) return Promise.resolve(localStream);
+      localStream = null;   // iOSで裏に回ってカメラが止まったままの状態
+    }
     mediaPromise = null;
     return readyStream(timeoutMs);
   }
@@ -1179,6 +1183,17 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
   function familyCall() {
     unlockFamilyAudio();
     if (!peer || mediaCall || callingOut) return;
+    if (!peer.open) {
+      setFamilyStatus('つなぎ直しています…少し待ってください。');
+      try { peer.reconnect(); } catch (e) {}
+      var waited = 0;
+      var iv = setInterval(function () {
+        waited += 500;
+        if (peer && peer.open) { clearInterval(iv); familyCall(); }
+        else if (waited >= 10000) { clearInterval(iv); setFamilyStatus('つながりませんでした。画面を開き直してから、もう一度かけてください。'); }
+      }, 500);
+      return;
+    }
     ensureData(elderPeerId());
     callingOut = true;
     familyShowCallUI(true);
