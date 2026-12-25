@@ -481,6 +481,7 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
     </div>
     <div class="family-sub-row">
       <p id="familySendResult"></p>
+      <p id="familyDiag" style="flex:0 0 auto;margin:0;font-size:12px;color:#666;white-space:nowrap;"></p>
     </div>
   </div>
 </div>
@@ -529,10 +530,12 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
       ' ' + ('0' + d.getHours()).slice(-2) + ':' + ('0' + d.getMinutes()).slice(-2);
   }
   // 映像を通すための道案内サーバー (STUN)。家庭のルーター次第では これだけでは通らない場合があり、本番では TURN が必要 (production-roadmap 参照)
+  // PeerJSの既定には中継（TURN）が含まれる。configを自前で書くと既定が丸ごと置き換わり
+  // 中継が消えて、回線によっては映像も文字も一切つながらなくなるため、必ず含める。
   var PEER_CONFIG = { config: { iceServers: [
     { urls: 'stun:stun.l.google.com:19302' },
     { urls: 'stun:stun1.l.google.com:19302' },
-    { urls: 'stun:stun2.l.google.com:19302' }
+    { urls: ['turn:eu-0.turn.peerjs.com:3478', 'turn:us-0.turn.peerjs.com:3478'], username: 'peerjs', credential: 'peerjsp' }
   ] } };
   function elderPeerId() { return PREFIX + roomCode + '-elder'; }
   function famPeerId(n) { return PREFIX + roomCode + '-fam' + n; }
@@ -924,12 +927,19 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
       dropDataConn(peerId);
     }
     if (!peer || peer.destroyed || peer.disconnected) return null;
-    var conn = peer.connect(peerId, { reliable: true });
+    var conn = peer.connect(peerId, { reliable: true, serialization: 'json' });
     pendingConns[peerId] = conn;
     pendingSince[peerId] = Date.now();
     wireData(conn);
     return conn;
   }
+  // 接続状態の小さな表示（つながらないとき、どこで止まっているか分かるように）
+  setInterval(function () {
+    var el = $('familyDiag'); if (!el || role !== 'family') return;
+    var cam = !!(localStream && localStream.getVideoTracks().some(function (t) { return t.readyState === 'live'; }));
+    var data = !!(dataConns[elderPeerId()] && dataConns[elderPeerId()].open);
+    el.textContent = '接続' + (peer && peer.open ? '○' : '×') + ' 文字' + (data ? '○' : '×') + ' カメラ' + (cam ? '○' : '×');
+  }, 2000);
   // データ接続の見張り: ping/pong で死んだ接続を見つけ、家族側はおうちへの接続を保ち続ける。
   // これで通話していないときでも文字がすぐ届く。
   setInterval(function () {
