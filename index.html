@@ -154,10 +154,6 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
   /* 家族側 */
   .panel { border: 2px solid #ccc; border-radius: 12px; padding: 14px; margin: 14px 0; background: #fff; }
   .panel p, .panel li { font-size: 22px; line-height: 1.6; }
-  .cap-preview {
-    background: #111; color: #fff; font-size: 30px; font-weight: bold; line-height: 1.4;
-    border-radius: 10px; padding: 14px; min-height: 60px; word-break: break-all;
-  }
 
   /* 家族側は高齢者ではないので小さめ */
   #screen-family { font-size: 15px; }
@@ -165,7 +161,6 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
   #screen-family .btn { font-size: 16px; padding: 10px 12px; }
   #screen-family .panel h3 { font-size: 16px; }
   #screen-family input[type="text"] { font-size: 16px; padding: 10px; }
-  #screen-family .cap-preview { font-size: 16px; }
   #screen-family .status { font-size: 14px; }
 
   /* 高齢者側：通話画面は映像＋字幕を全画面に（2026-12-25 本人指示）
@@ -276,12 +271,6 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
     margin: 0; font-size: clamp(20px, 4vw, 30px); line-height: 1.35;
     max-height: 34%; overflow-y: auto;
   }
-  #screen-family #familyCapPreview {
-    position: absolute; left: 10px; bottom: 10px; z-index: 4;
-    max-width: min(62%, 560px); min-height: 0; padding: 7px 10px;
-    font-size: 15px; line-height: 1.35; background: rgba(17,17,17,.78);
-    white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
-  }
   .family-bottom {
     flex: 0 0 auto; background: #fdfdf8; color: #1a1a1a;
     padding: 8px 10px calc(8px + env(safe-area-inset-bottom));
@@ -295,10 +284,7 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
     flex: 0 0 auto; width: auto; margin: 0; padding: 10px 20px; font-size: 17px;
   }
   .family-sub-row { display: flex; align-items: center; gap: 10px; min-height: 34px; }
-  #screen-family #btnMicToggle {
-    flex: 0 0 auto; width: auto; margin: 0; padding: 7px 14px; font-size: 15px; border-radius: 999px;
-  }
-  #screen-family #familyCapStatus, #screen-family #familySendResult {
+  #screen-family #familySendResult {
     flex: 1 1 auto; min-width: 0; margin: 0; min-height: 0; font-size: 13px; line-height: 1.35;
     white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
   }
@@ -478,10 +464,9 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
     <button id="btnFamilyBack" class="btn btn-small">もどる</button>
   </div>
   <div class="video-wrap" id="familyVideoWrap">
-    <video id="familyRemoteVideo" class="remote" autoplay playsinline></video>
+    <video id="familyRemoteVideo" class="remote" autoplay playsinline muted></video>
     <video id="familyLocalVideo" class="self" autoplay playsinline muted></video>
     <p id="familyMediaState" class="media-state hidden"></p>
-    <div id="familyCapPreview" class="cap-preview hidden"></div>
     <div id="familyElderText"></div>
   </div>
   <div class="family-bottom">
@@ -490,7 +475,6 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
       <button id="btnSendText" class="btn btn-family">送る</button>
     </div>
     <div class="family-sub-row">
-      <p id="familyCapStatus"></p>
       <p id="familySendResult"></p>
     </div>
   </div>
@@ -523,8 +507,8 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
   var mediaCalls = {};           // 高齢者側：連絡先番号 -> 通話 (おうち中心の複数通話)
   var pendingOut = 0;            // 高齢者側：発信の応答待ちの連絡先番号
   var localStream = null;
-  var recognition = null;
-  var micOn = false;
+  var familyAudioCtx = null;   // 家族側：おうちの声を出すためのAudioContext（発信・応答のタップで解錠）
+  var familyAudioSource = null;
   var capHistory = [];           // 高齢者側：確定した字幕の履歴
 
   function $(id) { return document.getElementById(id); }
@@ -684,7 +668,40 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
     videoEl.playsInline = true;
     try { videoEl.setAttribute('playsinline', ''); } catch (e) {}
     videoEl.srcObject = stream;
-    if (videoEl.play) { var p = videoEl.play(); if (p && p.catch) p.catch(function () {}); }
+    if (videoEl.play) {
+      var p = videoEl.play();
+      if (p && p.catch) p.catch(function () {
+        // 音付き自動再生が止められると再生ボタンが出るため、消音で再生し直す
+        videoEl.muted = true;
+        var p2 = videoEl.play(); if (p2 && p2.catch) p2.catch(function () {});
+      });
+    }
+  }
+  // 家族側：おうちの声はWebAudioで出す。映像は消音のまま自動再生するので再生ボタンが出ない。
+  // AudioContextは「でんわをかける」「でる」のタップ時に解錠しておく。
+  function unlockFamilyAudio() {
+    try {
+      var AC = window.AudioContext || window.webkitAudioContext;
+      if (!AC) return;
+      if (!familyAudioCtx) familyAudioCtx = new AC();
+      if (familyAudioCtx.state === 'suspended') familyAudioCtx.resume();
+    } catch (e) {}
+  }
+  function playFamilyRemote(stream) {
+    var v = $('familyRemoteVideo');
+    v.muted = true;
+    playRemote(v, stream);
+    try {
+      unlockFamilyAudio();
+      if (familyAudioSource) { try { familyAudioSource.disconnect(); } catch (e) {} familyAudioSource = null; }
+      if (familyAudioCtx && stream.getAudioTracks && stream.getAudioTracks().length) {
+        familyAudioSource = familyAudioCtx.createMediaStreamSource(stream);
+        familyAudioSource.connect(familyAudioCtx.destination);
+      }
+    } catch (e) {}
+  }
+  function stopFamilyAudio() {
+    if (familyAudioSource) { try { familyAudioSource.disconnect(); } catch (e) {} familyAudioSource = null; }
   }
   function resetAnswerButtons() {
     var b2 = $('btnFamilyAnswer'); b2.disabled = false; b2.textContent = 'でる';
@@ -1129,7 +1146,6 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
 
   function familyShowCallUI(inCall) {
     renderFamilyPresence();
-    $('familyCapPreview').classList.toggle('hidden', !inCall);
     $('btnFamilyHangup').classList.toggle('hidden', !inCall);
     $('btnCall').classList.toggle('hidden', inCall);
     $('familyInCall').classList.toggle('hidden', !inCall);
@@ -1138,6 +1154,7 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
 
   // 家族 → おうち へ発信
   function familyCall() {
+    unlockFamilyAudio();
     if (!peer || mediaCall || callingOut) return;
     ensureData(elderPeerId());
     callingOut = true;
@@ -1153,7 +1170,7 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
       if (!mediaCall) { callingOut = false; familyShowCallUI(false); setFamilyStatus('接続で問題が起きました。もう一度お試しください。'); return; }
       setFamilyStatus(stream ? '呼んでいます…相手が出るのを待っています。' : 'カメラは使えませんが、呼んでいます…相手の映像と声、文字の送信は使えます。');
       wireMediaCall(mediaCall, function (remote) {
-        playRemote($('familyRemoteVideo'), remote);
+        playFamilyRemote(remote);
         $('btnFamilyHangup').classList.remove('hidden');
         setFamilyStatus('通話中です（' + homeLabel() + '）。');
       }, function () { familyCallEnded(); });
@@ -1164,6 +1181,7 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
     if (mediaCall) { sendCallEnded(elderPeerId(), mediaCall); try { mediaCall.close(); } catch (e) {} }
     mediaCall = null;
     callingOut = false;
+    stopFamilyAudio();
     $('familyRemoteVideo').srcObject = null;
     familyShowCallUI(false);
     if (!showScreenIs('screen-family-incoming')) showScreen('screen-family');
@@ -1189,6 +1207,7 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
     showScreen('screen-family-incoming');
   }
   function familyAnswer() {
+    unlockFamilyAudio();
     var btn = $('btnFamilyAnswer');
     if (!incomingCall) {
       var note = $('familyIncomingNote');
@@ -1207,7 +1226,7 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
     setFamilyStatus('つないでいます…');
     ensureData(elderPeerId());
     wireMediaCall(call, function (remote) {
-      playRemote($('familyRemoteVideo'), remote);
+      playFamilyRemote(remote);
       $('btnFamilyHangup').classList.remove('hidden');
       setFamilyStatus('通話中です（' + homeLabel() + '）。');
     }, function () { familyCallEnded(); });
@@ -1233,55 +1252,6 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
 
   function showScreenIs(id) {
     return !$(id).classList.contains('hidden');
-  }
-
-  /* ---------- 家族側：音声認識（字幕） ---------- */
-  function initSpeech() {
-    // 家族側はマイクを求めないため、音声認識字幕は使わない（文字送信のみ）
-    return;
-    var SR = window.SpeechRecognition || window.webkitSpeechRecognition;
-    if (!SR) return;
-    if (recognition) return;
-    recognition = new SR();
-    recognition.lang = 'ja-JP';
-    recognition.continuous = true;
-    recognition.interimResults = true;
-    recognition.onresult = function (event) {
-      var interim = '', finalText = '';
-      for (var i = event.resultIndex; i < event.results.length; i++) {
-        if (event.results[i].isFinal) finalText += event.results[i][0].transcript;
-        else interim += event.results[i][0].transcript;
-      }
-      if (!mediaCall) return;   // 通話中だけ字幕を送る (通話後に声が届く事故を防ぐ)
-      if (finalText) {
-        sendOrQueueData(elderPeerId(), { type: 'caption', text: finalText, final: true, from: myContact });
-        $('familyCapPreview').textContent = myLabel() + '：' + finalText;
-      } else if (interim) {
-        sendDataTo(elderPeerId(), { type: 'caption', text: interim, final: false, from: myContact });   // 途中経過はキューに入れない (復帰時に古い字幕が流れる・本命の文字を押し出すため)
-        $('familyCapPreview').textContent = myLabel() + '：' + interim;
-      }
-    };
-    recognition.onend = function () { if (micOn) { try { recognition.start(); } catch (e) {} } };
-    recognition.onerror = function (e) {
-      if (e.error === 'not-allowed') {
-        $('familyCapStatus').textContent = 'マイクの許可が必要です';
-        micOn = false; 
-      }
-    };
-  }
-  function toggleMic() {
-    if (!recognition) return;
-    if (micOn) {
-      micOn = false;
-      try { recognition.stop(); } catch (e) {}
-      
-      $('familyCapStatus').textContent = '';
-    } else {
-      micOn = true;
-      try { recognition.start(); } catch (e) {}
-      
-      $('familyCapStatus').textContent = '聞き取り中…';
-    }
   }
 
   /* ==================================================
@@ -1334,7 +1304,7 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
     var wrap = $('elderRemoteWrap'); if (!wrap) return;
     var tile = document.createElement('div'); tile.className = 'elder-tile'; tile.id = 'elderTile' + n;
     var lab = document.createElement('div'); lab.className = 'tile-label'; lab.textContent = contactLabel(n);
-    var v = document.createElement('video'); v.autoplay = true; v.playsInline = true; try { v.setAttribute('playsinline', ''); } catch (e) {}
+    var v = document.createElement('video'); v.autoplay = true; v.playsInline = true; v.muted = true; try { v.setAttribute('playsinline', ''); } catch (e) {}
     tile.appendChild(lab); tile.appendChild(v); wrap.appendChild(tile);
     playRemote(v, stream);
   }
@@ -1695,7 +1665,6 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
     try { if (peer) peer.destroy(); } catch (e) {}
     peer = null; mediaCall = null; incomingCall = null;
     callingOut = false; currentPartner = 0; incomingFrom = 0;
-    micOn = false; try { if (recognition) recognition.stop(); } catch (e) {}
     if (localStream) { try { localStream.getTracks().forEach(function (t) { t.stop(); }); } catch (e) {} localStream = null; mediaPromise = null; }
     role = null; myContact = 0;
     try { localStorage.removeItem('mimamoriResume'); } catch (e) {}
@@ -1775,13 +1744,11 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
     var res = $('familySendResult');
     if (r === 'sent') {
       showFamilyMessage({ type: 'text', text: v, from: myContact });
-      $('familyCapPreview').textContent = myLabel() + '：' + v;
       $('familyTextInput').value = '';
       res.textContent = '送りました（' + fmtTime(new Date()) + '）';
     } else if (r === 'queued') {
       // 接続がまだ開いていなくても消さずにキューへ入れ、開いた瞬間に送る
       showFamilyMessage({ type: 'text', text: v, from: myContact });
-      $('familyCapPreview').textContent = myLabel() + '：' + v;
       $('familyTextInput').value = '';
       res.textContent = '相手につなぎ直しています。つながったら送ります。';
     } else {
