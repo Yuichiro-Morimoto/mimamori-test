@@ -224,6 +224,86 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
   }
   #elderCallInfo .presence-bar { margin: 0; }
   #elderCallInfo .p-chip { font-size: 17px; padding: 3px 12px; border-width: 2px; }
+
+  /* 家族側：映像＋入力欄を1画面に収める（2026-12-25 本人指示）
+     説明文・見出しは置かず、状態表示は小さく1行だけ。 */
+  #screen-family {
+    position: fixed; inset: 0; z-index: 50;
+    max-width: none; margin: 0; padding: 0;
+    display: flex; flex-direction: column;
+    height: 100vh; height: 100dvh;
+    background: #000; overflow: hidden;
+  }
+  #screen-family.hidden { display: none !important; }
+  .family-topbar {
+    flex: 0 0 auto; background: #fdfdf8; color: #1a1a1a;
+    display: flex; align-items: center; gap: 8px; flex-wrap: wrap;
+    padding: calc(6px + env(safe-area-inset-top)) 10px 6px;
+  }
+  #screen-family .family-topbar h2 { font-size: 17px; margin: 0; white-space: nowrap; }
+  #screen-family #familyStatus {
+    flex: 1 1 180px; min-width: 0; margin: 0; padding: 3px 8px;
+    font-size: 14px; line-height: 1.35; border: none; background: none;
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  }
+  #screen-family #familyPresence { margin: 0; flex-wrap: nowrap; overflow-x: auto; }
+  #screen-family .p-chip { font-size: 14px; padding: 2px 10px; white-space: nowrap; }
+  #screen-family .family-topbar .btn {
+    width: auto; margin: 0; padding: 9px 16px; font-size: 16px; border-radius: 999px;
+  }
+  #screen-family #familyInCall {
+    font-size: 15px; padding: 4px 12px; margin: 0; border-radius: 999px; white-space: nowrap;
+  }
+  #familyVideoWrap {
+    position: relative; flex: 1 1 auto; min-height: 0;
+    border-radius: 0; background: #000;
+  }
+  #familyVideoWrap video.remote {
+    width: 100%; height: 100%; max-height: none; object-fit: contain; background: #000;
+  }
+  #familyVideoWrap video.self {
+    top: 10px; right: 10px; bottom: auto; z-index: 4;
+    width: 20%; max-width: 170px; min-width: 84px;
+  }
+  #screen-family #familyMediaState {
+    position: absolute; left: 10px; top: 10px; z-index: 5; margin: 0;
+    font-size: 15px; padding: 4px 10px; max-width: 70%;
+  }
+  #screen-family #familyElderText {
+    position: absolute; left: 10px; right: 10px; bottom: 10px; z-index: 5;
+    margin: 0; font-size: clamp(20px, 4vw, 30px); line-height: 1.35;
+    max-height: 34%; overflow-y: auto;
+  }
+  #screen-family #familyCapPreview {
+    position: absolute; left: 10px; bottom: 10px; z-index: 4;
+    max-width: min(62%, 560px); min-height: 0; padding: 7px 10px;
+    font-size: 15px; line-height: 1.35; background: rgba(17,17,17,.78);
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  }
+  .family-bottom {
+    flex: 0 0 auto; background: #fdfdf8; color: #1a1a1a;
+    padding: 8px 10px calc(8px + env(safe-area-inset-bottom));
+    display: flex; flex-direction: column; gap: 5px;
+  }
+  .family-input-row { display: flex; gap: 8px; align-items: stretch; }
+  #screen-family #familyTextInput {
+    flex: 1 1 auto; min-width: 0; width: auto; font-size: 17px; padding: 11px 12px;
+  }
+  #screen-family #btnSendText {
+    flex: 0 0 auto; width: auto; margin: 0; padding: 10px 20px; font-size: 17px;
+  }
+  .family-sub-row { display: flex; align-items: center; gap: 10px; min-height: 34px; }
+  #screen-family #btnMicToggle {
+    flex: 0 0 auto; width: auto; margin: 0; padding: 7px 14px; font-size: 15px; border-radius: 999px;
+  }
+  #screen-family #familyCapStatus, #screen-family #familySendResult {
+    flex: 1 1 auto; min-width: 0; margin: 0; min-height: 0; font-size: 13px; line-height: 1.35;
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  }
+  @media (max-width: 560px) {
+    #screen-family #familyPresence { display: none; }
+    #screen-family .family-topbar .btn { padding: 8px 12px; }
+  }
 </style>
 </head>
 <body>
@@ -291,9 +371,7 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
       <input type="text" id="settingsName2" autocomplete="off">
       <label class="big" for="settingsName3">連絡先3 の名前（任意）</label>
       <input type="text" id="settingsName3" autocomplete="off">
-      <label class="big"><input type="checkbox" id="settingsKeyboard" style="width:26px;height:26px;vertical-align:middle"> 高齢者側にキーボードを表示する（ふだんはOFF）</label>
-      <label class="big"><input type="checkbox" id="settingsAutoAnswer" checked style="width:26px;height:26px;vertical-align:middle"> でんわが来たら自動で出る（ふだんはON）</label>
-      <p class="settings-note">※ この2つは「おうちのタブレット」で設定してください。家族のスマホで変えても、おうちには伝わりません。</p>
+      <p class="settings-note">おうちのタブレットは、操作なしで自動で電話に出ます。</p>
       <button id="btnSaveSettings" class="btn btn-family">ほぞんする</button>
       <p id="settingsSaved" class="settings-note"></p>
     </div>
@@ -327,8 +405,6 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
     <p>・ <strong>何もしなくて 大丈夫です</strong></p>
     <p>・ 家族から電話が来たら、<strong>ひとりでに つながります</strong></p>
     <p>・ 話し終わると、<strong>ひとりでに 切れます</strong></p>
-    <p>・ 画面の名前のボタンを押すと、家族に電話がかかります</p>
-    <p>・ 「はい」「いいえ」「わからない」のボタンで、返事を送れます</p>
   </div>
 
   <h2 style="font-size:30px;">こまったとき</h2>
@@ -352,24 +428,12 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
   <p id="elderStatus" class="status">じゅんび中…</p>
   <div id="elderPresence" class="presence-bar"></div>
   <div id="elderLastMsg" class="hidden"></div>
-  <button id="btnCallContact1" class="btn btn-family btn-call-contact"><span id="contactName1">連絡先1さんに電話</span></button>
-  <button id="btnCallContact2" class="btn btn-family2 btn-call-contact"><span id="contactName2">連絡先2さんに電話</span></button>
-  <button id="btnCallContact3" class="btn btn-family btn-call-contact"><span id="contactName3">連絡先3さんに電話</span></button>
-  <div class="reactions">
-    <button class="js-reaction" data-text="はい">はい</button>
-    <button class="js-reaction" data-text="いいえ">いいえ</button>
-    <button class="js-reaction" data-text="わからない">わからない</button>
-  </div>
-  <div id="elderKbSlotStandby"></div>
-  <button id="btnElderBack" class="btn btn-small">もどる（長く押す）</button>
 </div>
 
 <!-- ============ 高齢者側：着信画面 ============ -->
 <div id="screen-elder-incoming" class="screen hidden">
   <div class="flash"><div id="elderIncomingName">かぞく</div><div>さんから でんわです</div></div>
   <p id="elderCountdown" class="hidden"></p>
-  <button id="btnAnswer" class="btn btn-answer">でる</button>
-  <button id="btnDecline" class="btn">いまは出ない</button>
   <p id="elderIncomingNote" class="status warn hidden"></p>
 </div>
 
@@ -402,38 +466,33 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
 
 <!-- ============ 家族側：メイン画面 ============ -->
 <div id="screen-family" class="screen hidden">
-  <h2 id="familyTitle">かぞく側</h2>
-  <div class="row">
+  <div class="family-topbar">
+    <h2 id="familyTitle">かぞく側</h2>
+    <div id="familyInCall" class="in-call-badge hidden">通話中</div>
+    <p id="familyStatus" class="status">じゅんび中…</p>
+    <div id="familyPresence" class="presence-bar"></div>
     <button id="btnCall" class="btn btn-family">でんわをかける</button>
     <button id="btnFamilyHangup" class="btn btn-hangup hidden">切る</button>
+    <button id="btnFamilyBack" class="btn btn-small">もどる</button>
   </div>
-  <div id="familyInCall" class="in-call-badge hidden">通話中</div>
-  <p id="familyStatus" class="status">じゅんび中…</p>
-  <p id="familyMediaState" class="media-state hidden"></p>
-  <div id="familyPresence" class="presence-bar"></div>
-  <div class="video-wrap hidden" id="familyVideoWrap">
+  <div class="video-wrap" id="familyVideoWrap">
     <video id="familyRemoteVideo" class="remote" autoplay playsinline></video>
     <video id="familyLocalVideo" class="self" autoplay playsinline muted></video>
+    <p id="familyMediaState" class="media-state hidden"></p>
+    <div id="familyCapPreview" class="cap-preview hidden"></div>
+    <div id="familyElderText"></div>
   </div>
-  <div id="familyElderText"></div>
-  <div id="familyMsgLog"></div>
-  <div class="panel hidden" id="familyTextPanel">
-    <h3>文字で送る</h3>
-    <input type="text" id="familyTextInput" maxlength="200" placeholder="例：おくすり 飲んだ？">
-    <button id="btnSendText" class="btn btn-family">送る</button>
-    <p id="familySendResult"></p>
+  <div class="family-bottom">
+    <div class="family-input-row">
+      <input type="text" id="familyTextInput" maxlength="200" placeholder="文字を打つ">
+      <button id="btnSendText" class="btn btn-family">送る</button>
+    </div>
+    <div class="family-sub-row">
+      <button id="btnMicToggle" class="btn btn-family">字幕マイク：オフ</button>
+      <p id="familyCapStatus"></p>
+      <p id="familySendResult"></p>
+    </div>
   </div>
-
-  <div class="panel hidden" id="familyCaptionPanel">
-    <h3>字幕（相手の画面に 大きく出ます）</h3>
-    <p id="familyCapStatus">マイクをオンにすると、あなたの声が字幕になります。</p>
-    <div id="familyCapPreview" class="cap-preview">（字幕プレビュー）</div>
-    <button id="btnMicToggle" class="btn btn-family">字幕マイク：オフ</button>
-  </div>
-
-
-  <button id="btnFamilyBack" class="btn btn-small">もどる</button>
-  <a id="btnBugReport" class="btn btn-small" style="text-decoration:none; text-align:center;" href="https://docs.google.com/forms/d/e/1FAIpQLScdz7cDNRCW41zIPRtqGhed3MM42MuvwXoT00xJ8WqKfRh-RA/viewform" target="_blank" rel="noopener">不具合の報告</a>
 </div>
 
 <script>
@@ -491,10 +550,9 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
       names[1] = String(localStorage.getItem('mimamoriName1') || '').slice(0, 10);
       names[2] = String(localStorage.getItem('mimamoriName2') || '').slice(0, 10);
       names[3] = String(localStorage.getItem('mimamoriName3') || '').slice(0, 10);
-      kbEnabled = localStorage.getItem('mimamoriKeyboard') === '1';
       homeName = String(localStorage.getItem('mimamoriHomeName') || 'おうち').slice(0, 20);
       return localStorage.getItem('mimamoriCode') || '';
-    } catch (e) { names = { 1: '', 2: '', 3: '' }; homeName = 'おうち'; kbEnabled = false; return ''; }
+    } catch (e) { names = { 1: '', 2: '', 3: '' }; homeName = 'おうち'; return ''; }
   }
   function saveSettings(code, n1, n2, n3) {
     try {
@@ -511,10 +569,6 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
     $('btnStartFamily2').textContent = contactLabel(2);
     $('btnStartFamily3').textContent = contactLabel(3);
     $('btnStartFamily3').style.display = names[3] ? '' : 'none';
-    $('contactName1').textContent = contactLabel(1) + 'に電話';
-    $('contactName2').textContent = contactLabel(2) + 'に電話';
-    $('contactName3').textContent = contactLabel(3) + 'に電話';
-    $('btnCallContact3').style.display = names[3] ? '' : 'none';
   }
 
   // 「おうち」の表示名を、静的な表示箇所へ反映する
@@ -620,7 +674,6 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
     if (videoEl.play) { var p = videoEl.play(); if (p && p.catch) p.catch(function () {}); }
   }
   function resetAnswerButtons() {
-    var b1 = $('btnAnswer'); b1.disabled = false; b1.textContent = 'でる';
     var b2 = $('btnFamilyAnswer'); b2.disabled = false; b2.textContent = 'でる';
   }
 
@@ -825,44 +878,6 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
     if (c && c.open) { c.send(obj); return true; }
     return false;
   }
-  /* ---------- 高齢者側キーボード (設定でONのときだけ) ---------- */
-  var kbEnabled = false;
-  var kbText = '';
-  function buildKeyboard() {
-    if ($('elderKeyboard')) return;
-    var rows = ['あいうえお', 'かきくけこ', 'さしすせそ', 'たちつてと', 'なにぬねの', 'はひふへほ', 'まみむめも', 'や　ゆ　よ', 'らりるれろ', 'わをんー！？'];
-    var wrap = document.createElement('div'); wrap.id = 'elderKeyboard'; wrap.className = 'hidden';
-    var disp = document.createElement('div'); disp.id = 'elderKbText'; disp.textContent = '';
-    wrap.appendChild(disp);
-    rows.forEach(function (row) {
-      var r = document.createElement('div'); r.className = 'kb-row';
-      row.split('').forEach(function (ch) {
-        var b = document.createElement('button'); b.className = 'kb-key'; b.textContent = ch === '　' ? '␣' : ch;
-        b.onclick = function () { if (kbText.length >= 100) return; kbText += (ch === '　' ? ' ' : ch); $('elderKbText').textContent = kbText; };
-        r.appendChild(b);
-      });
-      wrap.appendChild(r);
-    });
-    var r2 = document.createElement('div'); r2.className = 'kb-row';
-    var del = document.createElement('button'); del.className = 'kb-key kb-del'; del.textContent = 'けす';
-    del.onclick = function () { kbText = kbText.slice(0, -1); $('elderKbText').textContent = kbText; };
-    var send = document.createElement('button'); send.className = 'kb-key kb-send'; send.textContent = 'おくる';
-    send.onclick = function () {
-      if (!kbText) return;
-      var r = elderSendTextAll({ type: 'text', text: kbText, final: true, from: 0 });
-      if (r === 'none') { setElderStatus('まだ つながっていません。入力した文字は残っています。'); return; }   // 届いていないのに消さない
-      kbText = ''; $('elderKbText').textContent = '';
-      setElderStatus(r === 'sent' ? 'おくりました' : 'つながったら届きます');
-    };
-    r2.appendChild(del); r2.appendChild(send); wrap.appendChild(r2);
-    document.body.appendChild(wrap);
-    setInterval(function () {
-      if (!kbEnabled) { wrap.classList.add('hidden'); return; }
-      var slot = !$('screen-elder-standby').classList.contains('hidden') ? $('elderKbSlotStandby') : null;
-      if (slot) { if (wrap.parentNode !== slot) slot.appendChild(wrap); wrap.classList.remove('hidden'); }
-      else wrap.classList.add('hidden');
-    }, 600);
-  }
   function broadcastData(obj) {
     var sent = false;
     for (var k in dataConns) {
@@ -938,7 +953,6 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
   }
 
   /* ---------- 家族側：みんなの字幕・文字の表示（通常サイズ） ---------- */
-  var familyMsgHistory = [];
   function showFamilyMessage(data) {
     var label = data.from ? contactLabel(data.from) : homeLabel();
     var line = label + '：' + (data.text || '');
@@ -948,12 +962,6 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
       return;
     }
     et.classList.remove('interim');
-    if (et.textContent && !et.classList.contains('hidden')) {
-      familyMsgHistory.push(et.textContent);
-      if (familyMsgHistory.length > 3) familyMsgHistory.shift();
-      var log = $('familyMsgLog'); log.textContent = '';
-      familyMsgHistory.forEach(function (l) { var d = document.createElement('div'); d.textContent = l; log.appendChild(d); });
-    }
     et.textContent = line; et.style.display = 'block';
   }
 
@@ -1051,9 +1059,7 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
 
   function familyShowCallUI(inCall) {
     renderFamilyPresence();
-    $('familyTextPanel').classList.toggle('hidden', !inCall);
-    $('familyVideoWrap').classList.toggle('hidden', !inCall);
-    $('familyCaptionPanel').classList.toggle('hidden', !inCall);
+    $('familyCapPreview').classList.toggle('hidden', !inCall);
     $('btnFamilyHangup').classList.toggle('hidden', !inCall);
     $('btnCall').classList.toggle('hidden', inCall);
     $('familyInCall').classList.toggle('hidden', !inCall);
@@ -1096,7 +1102,7 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
       micOn = false;
       try { if (recognition) recognition.stop(); } catch (e) {}
       $('btnMicToggle').textContent = '字幕マイク：オフ';
-      $('familyCapStatus').textContent = '字幕マイクはオフです。';
+      $('familyCapStatus').textContent = '';
     }
     $('familyRemoteVideo').srcObject = null;
     familyShowCallUI(false);
@@ -1168,7 +1174,7 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
   function initSpeech() {
     var SR = window.SpeechRecognition || window.webkitSpeechRecognition;
     if (!SR) {
-      $('familyCapStatus').textContent = 'このブラウザでは音声の字幕が使えません。字幕を使うには Chrome で開いてください。下の「文字で送る」は そのまま使えます。';
+      $('familyCapStatus').textContent = '字幕はChromeで使えます';
       $('btnMicToggle').disabled = true;
       return;
     }
@@ -1195,7 +1201,7 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
     recognition.onend = function () { if (micOn) { try { recognition.start(); } catch (e) {} } };
     recognition.onerror = function (e) {
       if (e.error === 'not-allowed') {
-        $('familyCapStatus').textContent = 'マイクの許可が必要です。ブラウザの許可を押してください。「文字で送る」は使えます。';
+        $('familyCapStatus').textContent = 'マイクの許可が必要です';
         micOn = false; $('btnMicToggle').textContent = '字幕マイク：オフ';
       }
     };
@@ -1206,12 +1212,12 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
       micOn = false;
       try { recognition.stop(); } catch (e) {}
       $('btnMicToggle').textContent = '字幕マイク：オフ';
-      $('familyCapStatus').textContent = '字幕マイクはオフです。';
+      $('familyCapStatus').textContent = '';
     } else {
       micOn = true;
       try { recognition.start(); } catch (e) {}
-      $('btnMicToggle').textContent = '字幕マイク：オン（押すと止まります）';
-      $('familyCapStatus').textContent = '聞き取り中…話すと相手の画面に字幕が出ます。';
+      $('btnMicToggle').textContent = '字幕マイク：オン';
+      $('familyCapStatus').textContent = '聞き取り中…';
     }
   }
 
@@ -1402,25 +1408,17 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
     incomingFrom = contactFromPeer(call.peer);
     $('elderIncomingName').textContent = contactLabel(incomingFrom);
     showScreen('screen-elder-incoming');
-    var autoAns = true;
-    try { autoAns = localStorage.getItem('mimamoriAutoAnswer') !== '0'; } catch (e) {}
     playRingtone();
-    $('btnAnswer').style.display = '';
-    $('btnDecline').style.display = '';
-    $('btnDecline').textContent = autoAns ? '切る（出ない）' : 'いまは出ない';
     var cd = $('elderCountdown');
-    if (autoAns) {
-      // 応答前3秒カウントダウン。その間いつでも大きな「切る」で止められる
-      var remain = 3;
-      cd.textContent = remain + '秒後に自動で出ます。出たくないときは「切る」を押してください。';
-      cd.classList.remove('hidden');
-      var cdTimer = setInterval(function () {
-        if (!incomingCall) { clearInterval(cdTimer); cd.classList.add('hidden'); return; }
-        remain--;
-        if (remain <= 0) { clearInterval(cdTimer); cd.classList.add('hidden'); elderAnswer(); }
-        else cd.textContent = remain + '秒後に自動で出ます。出たくないときは「切る」を押してください。';
-      }, 1000);
-    } else cd.classList.add('hidden');
+    // 高齢者側はボタンなし（アクセスガイド前提）。着信は自動で受ける。
+    var remain = 3;
+    cd.textContent = 'まもなく つながります';
+    cd.classList.remove('hidden');
+    var cdTimer = setInterval(function () {
+      if (!incomingCall) { clearInterval(cdTimer); cd.classList.add('hidden'); return; }
+      remain--;
+      if (remain <= 0) { clearInterval(cdTimer); cd.classList.add('hidden'); elderAnswer(); }
+    }, 1000);
   }
   function setElderCallStatus(t) { $('elderCallStatus').textContent = t; }
   // 短い着信音（WebAudio。自動再生が止められた端末では無音のまま画面表示だけになる）
@@ -1438,7 +1436,6 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
     } catch (e) {}
   }
   function elderAnswer() {
-    var btn = $('btnAnswer');
     if (!incomingCall) {
       // 着信オブジェクトが無いのに画面だけ出ている等の不整合でも、無言で終わらせない
       var note = $('elderIncomingNote');
@@ -1453,9 +1450,7 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
     mediaCalls[n] = call;
     if (!mediaCall) mediaCall = call;
     currentPartner = n;
-    // 押した瞬間にボタンの表示を変え、通話画面へ先に切り替える（メディア取得の完了を待たない）
-    btn.disabled = true;
-    btn.textContent = 'つないでいます…';
+    // 通話画面へ先に切り替える（メディア取得の完了を待たない）
     if (activeCallCount() <= 1) showElderCallScreen(contactLabel(n) + 'と お話し中です');
     else refreshElderPartnerText();
     setElderCallStatus('つないでいます…');
@@ -1474,44 +1469,6 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
         setElderCallStatus('接続で問題が起きました。相手に かけ直してもらってください。');
       }
       resetAnswerButtons();
-    });
-  }
-  function elderDecline() {
-    $('elderCountdown').classList.add('hidden');
-    if (incomingCall) { try { incomingCall.close(); } catch (e) {} incomingCall = null; }
-    sendDataTo(famPeerId(incomingFrom || 1), { type: 'declined' });
-    showScreen('screen-elder-standby');
-    resetAnswerButtons();
-  }
-
-  // 高齢者 → 家族 へ発信（ボタン1つ・確認なし）
-  function elderCallContact(n) {
-    if (mediaCalls[n] || incomingCall || pendingOut === n) return;
-    if (!peer) { setElderStatus('まだ じゅんびができていません。少し待ってから押してください。'); return; }
-    pendingOut = n;
-    callingOut = true;   // 押した瞬間から発信中にする (同時着信との競合防止)
-    currentPartner = n;
-    ensureData(famPeerId(n));
-    // 押した瞬間に通話画面へ切り替える（メディア取得の完了を待たない）
-    if (activeCallCount() === 0) showElderCallScreen(contactLabel(n) + 'を 呼んでいます…');
-    setElderCallStatus(contactLabel(n) + 'を 呼んでいます…');
-    var seq = ++callSeq;
-    readyStream(3000).then(function (stream) {
-      if (seq !== callSeq || pendingOut !== n) return; // その間に通話が終わっている
-      if (!stream) {
-        callingOut = false; pendingOut = 0;
-        if (activeCallCount() === 0) {
-          endElderCall();
-          setElderStatus('カメラとマイクが使えませんでした。ブラウザの「許可」を確認してください。');
-        }
-        return;
-      }
-      var call;
-      try { call = peer.call(famPeerId(n), stream); }
-      catch (e) { callingOut = false; pendingOut = 0; setElderCallStatus('接続で問題が起きました。もう一度お試しください。'); return; }
-      mediaCalls[n] = call;
-      if (!mediaCall) mediaCall = call;
-      wireElderCall(n, call);
     });
   }
   function showElderCallScreen(partnerText) {
@@ -1575,7 +1532,6 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
     $('familyTextInput').value = '';
     $('familySendResult').textContent = '';
     $('familyElderText').style.display = 'none';
-    kbText = ''; var kbt = $('elderKbText'); if (kbt) kbt.textContent = '';
     resetAnswerButtons();
     try { if (peer) peer.destroy(); } catch (e) {}
     peer = null; mediaCall = null; incomingCall = null;
@@ -1619,25 +1575,11 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
     homeName = hn || 'おうち';
     try { localStorage.setItem('mimamoriHomeName', homeName); } catch (e) {}
     applyHomeName();
-    try { localStorage.setItem('mimamoriKeyboard', $('settingsKeyboard').checked ? '1' : '0'); } catch (e) {}
-    try { localStorage.setItem('mimamoriAutoAnswer', $('settingsAutoAnswer').checked ? '1' : '0'); } catch (e) {}
-    kbEnabled = $('settingsKeyboard').checked;
     refreshStartLabels();
     renderPairUI();
     $('settingsSaved').textContent = 'ほぞんしました。この端末では次から この名前が出ます。';
   });
   $('btnFamilyBack').addEventListener('click', cleanupToStart);
-  // おうち側の「もどる」は長押し (1.5秒) にする: 待受で誤って触れても画面が消えないように
-  (function () {
-    var holdTimer = null;
-    var b = $('btnElderBack');
-    var start = function (ev) { ev.preventDefault(); holdTimer = setTimeout(function () { holdTimer = null; cleanupToStart(); }, 1500); };
-    var cancel = function () { if (holdTimer) { clearTimeout(holdTimer); holdTimer = null; } };
-    b.addEventListener('pointerdown', start);
-    b.addEventListener('pointerup', cancel);
-    b.addEventListener('pointerleave', cancel);
-    b.addEventListener('pointercancel', cancel);
-  })();
   $('btnCall').addEventListener('click', familyCall);
   $('btnFamilyHangup').addEventListener('click', function () { if (mediaCall) mediaCall.close(); familyCallEnded(); });
   $('btnFamilyAnswer').addEventListener('click', familyAnswer);
@@ -1664,24 +1606,7 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
     }
   });
   $('btnMicToggle').addEventListener('click', toggleMic);
-  $('btnCallContact1').addEventListener('click', function () { elderCallContact(1); });
-  $('btnCallContact2').addEventListener('click', function () { elderCallContact(2); });
-  $('btnCallContact3').addEventListener('click', function () { elderCallContact(3); });
-  document.querySelectorAll('.js-reaction').forEach(function (b) {
-    b.addEventListener('click', function () {
-      var t = b.getAttribute('data-text');
-      var r = elderSendTextAll({ type: 'text', text: t, final: true, from: 0 });
-      // 実際に届く状態かどうかで文言を変える (届いていないのに「おくりました」と言わない)
-      var msg = r === 'sent' ? ('「' + t + '」をおくりました')
-              : r === 'queued' ? ('「' + t + '」は、つながったら届きます')
-              : 'まだ つながっていません。家族の画面が開くと押せるようになります';
-      setElderStatus(msg);
-      var cs = $('elderCallStatus'); if (cs && !$('screen-elder-call').classList.contains('hidden')) cs.textContent = msg;
-    });
-  });
-  $('btnAnswer').addEventListener('click', elderAnswer);
-  $('btnDecline').addEventListener('click', elderDecline);
-
+  $('familyTextInput').addEventListener('keydown', function (ev) { if (ev.key === 'Enter') $('btnSendText').click(); });
   /* ---------- 初期化 ---------- */
   /* ==================================================
      ペアリング（推測できない長いランダムコード）
@@ -1842,9 +1767,6 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
     $('settingsName1').value = names[1];
     $('settingsName2').value = names[2];
     $('settingsName3').value = names[3] || '';
-    try { $('settingsKeyboard').checked = localStorage.getItem('mimamoriKeyboard') === '1'; } catch (e) {}
-    try { $('settingsAutoAnswer').checked = localStorage.getItem('mimamoriAutoAnswer') !== '0'; } catch (e) {}
-    buildKeyboard();
     refreshStartLabels();
     var resume = null;
     try { resume = JSON.parse(localStorage.getItem('mimamoriResume') || 'null'); } catch (e) {}
