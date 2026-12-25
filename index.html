@@ -122,10 +122,6 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
   .p-chip.call { border-color:#1565c0; color:#fff; background:#1565c0; font-weight:700; }
   #screen-elder-standby .p-chip, #screen-elder-call .p-chip { font-size:27px; padding:10px 20px; border-width:3px; }
   #elderDummyTile { background:#eef3f6; border-radius:12px; padding:6px; }
-  .pair-qr-wrap { display:flex; gap:14px; flex-wrap:wrap; justify-content:center; margin:10px 0; }
-  .pair-qr-box { text-align:center; font-size:18px; font-weight:700; }
-  .pair-qr-box svg { width:176px; height:176px; background:#fff; padding:6px; border-radius:8px; }
-  #pairCodeText { font-size:21px; font-weight:700; letter-spacing:1px; word-break:break-all; text-align:center; background:#f4f7f9; border-radius:8px; padding:10px; }
   #scanVideo { width:100%; max-width:340px; border-radius:12px; background:#000; display:block; margin:8px auto; }
   .dummy-frame { background:linear-gradient(160deg,#7d94a8,#4c6377); border-radius:12px; aspect-ratio:16/9; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:6px; }
   .dummy-frame svg { height:58%; width:auto; opacity:.92; }
@@ -327,14 +323,10 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
       <p class="settings-note">この端末と相手の端末を結ぶための、推測できない長いコードです。コードは この端末に保存され、次からは入力いりません。</p>
       <p id="pairState" class="settings-note"></p>
       <div id="pairHave" class="hidden">
-        <div class="pair-qr-wrap">
-          <div class="pair-qr-box"><div id="pairQrElder"></div>おうち用QR<br><span style="font-size:15px;font-weight:normal;">おうちのタブレットの<br>カメラで読み取ります</span></div>
-          <div class="pair-qr-box"><div id="pairQrFamily"></div>家族の追加用QR<br><span style="font-size:15px;font-weight:normal;">別の家族のスマホの<br>カメラで読み取ります</span></div>
-        </div>
-        <p id="pairCodeText"></p>
-        <button id="btnPairCopy" class="btn btn-small">リンクをコピー</button>
+        <button id="btnPairCopyElder" class="btn btn-small">おうち用リンクをコピー</button>
+        <button id="btnPairCopy" class="btn btn-small">家族の追加用リンクをコピー</button>
         <button id="btnPairRegen" class="btn btn-small">新しいコードを作り直す</button>
-        <p class="settings-note">作り直すと、今までの端末は 全部つながらなくなります（安全のため）。そのあと、新しいQRで もう一度設定してください。</p>
+        <p class="settings-note">作り直すと、今までの端末は 全部つながらなくなります（安全のため）。そのあと、新しいリンクで もう一度設定してください。</p>
       </div>
       <div id="pairNone" class="hidden">
         <button id="btnPairCreate" class="btn btn-family">ペアリングを作る</button>
@@ -354,7 +346,7 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
     <div class="settings-box">
       <p class="settings-note">おうちの画面に出る「でんわボタン」の名前を設定します。名前を入れて「ほぞんする」を押してください。設定は この端末に保存されます。おうちと家族の端末で、同じ内容にしてください（ふだんは開かなくて大丈夫です）。</p>
       <label class="big" for="settingsCode">接続コード</label>
-      <input type="text" id="settingsCode" autocomplete="off">
+      <input type="password" id="settingsCode" autocomplete="off">
       <label class="big" for="settingsHomeName">おうちの名前（例：おばあちゃんの家）</label>
       <input type="text" id="settingsHomeName" autocomplete="off">
       <label class="big" for="settingsName1">家族1 の名前</label>
@@ -378,7 +370,7 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
   <h2 style="font-size:30px;">はじめの設定（家族が1回だけ）</h2>
   <div style="text-align:left;font-size:24px;line-height:1.9;max-width:560px;margin:0 auto;">
     <p><strong style="font-size:32px;">1</strong>　おうちのタブレットと家族のスマホ、両方で この画面を開く</p>
-    <p><strong style="font-size:32px;">2</strong>　家族のスマホで「ペアリング設定」を開き、おうち用QRコードを おうちのタブレットのカメラで読み取る</p>
+    <p><strong style="font-size:32px;">2</strong>　家族のスマホで「ペアリング設定」を開き、おうち用リンクを おうちのタブレットで開く</p>
     <p><strong style="font-size:32px;">3</strong>　「はじめの設定」で家族の名前を入れて「ほぞんする」</p>
     <p style="font-size:21px;">名前とコードは、両方の端末で同じ内容にしてください。</p>
   </div>
@@ -868,7 +860,7 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
       }
       if (data.type === 'media-state') { showPeerMediaState(conn.peer, !!data.camera, !!data.mic); return; }
       if (data.type === 'code-revoked') {
-        var msg = 'ペアリングが作り直されたため、接続を切りました。新しいQRコードで設定し直してください。';
+        var msg = 'ペアリングが作り直されたため、接続を切りました。新しいリンクで設定し直してください。';
         if (role === 'elder') { endElderCall(); setElderStatus(msg); }
         if (role === 'family') { familyCallEnded(); setFamilyStatus(msg); }
         try { conn.close(); } catch (e) {}
@@ -1177,7 +1169,7 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
     peer.on('open', function () {
       reconnectFails = 0;
       try { sessionStorage.removeItem('mimamoriIdRetry'); } catch (e) {}
-      if (pairJustCreated) { pairJustCreated = false; setFamilyStatus('新しいペアリングを作りました。おうちのタブレットは、家族のスマホのトップ画面「ペアリング設定」の おうち用QRコードを、おうちのカメラで読み取るだけで設定できます。'); }
+      if (pairJustCreated) { pairJustCreated = false; setFamilyStatus('新しいペアリングを作りました。おうちのタブレットは、家族のスマホのトップ画面「ペアリング設定」の おうち用リンクを おうちのタブレットで開くだけで設定できます。'); }
       else setFamilyStatus('じゅんびができました。' + homeLabel() + 'につないでいます…');
       ensureData(elderPeerId());
     });
@@ -1389,7 +1381,7 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
     if (role || peer) return;   // 二重起動ガード
     if (typeof Peer === 'undefined') { var np = $('startNote'); np.textContent = '読み込みに失敗しました。電波のよい場所で、画面を開き直してください。'; np.classList.remove('hidden'); return; }
     roomCode = normalizeCode($('roomCode').value);
-    if (!roomCode) { var nt = $('startNote'); nt.textContent = 'まだ設定が終わっていません。家族のスマホの「ペアリング設定」にある おうち用QRコードを、このタブレットのカメラで読み取ってください。'; nt.classList.remove('hidden'); return; }
+    if (!roomCode) { var nt = $('startNote'); nt.textContent = 'まだ設定が終わっていません。家族のスマホの「ペアリング設定」にある おうち用リンクを、このタブレットで開いてください。'; nt.classList.remove('hidden'); return; }
     if (!/^[A-Za-z0-9]+$/.test(roomCode) || roomCode.length < 8) { var nt2 = $('startNote'); nt2.textContent = 'コードが正しくありません。家族に設定してもらってください。'; nt2.classList.remove('hidden'); return; }
     role = 'elder'; stage = 'おうち側の開始';
     saveResume();
@@ -1938,11 +1930,6 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
     $('pairHave').classList.toggle('hidden', !has);
     $('pairNone').classList.toggle('hidden', has);
     $('pairState').textContent = has ? 'この端末は ペアリング済みです。' : 'この端末は まだペアリングされていません。';
-    if (has) {
-      $('pairCodeText').textContent = groupCode(roomCode);
-      drawQr($('pairQrElder'), pairUrl('elder'));
-      drawQr($('pairQrFamily'), pairUrl(''));
-    }
   }
   // コードと名前設定は #fragment で渡す（サーバーへ送られない）。読み取り側は読込後にURLから消す。
   function pairUrl(setup) {
@@ -1955,7 +1942,7 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
     return pairBaseUrl() + '#' + parts.join('&');
   }
   function pairNote(msg) { var n = $('pairNote'); if (n) n.textContent = msg; }
-  $('btnPairCreate').addEventListener('click', function () { setPairCode(genPairCode()); pairJustCreated = true; pairNote('ペアリングを作りました。おうちのタブレットで、おうち用QRを読み取ってください。'); });
+  $('btnPairCreate').addEventListener('click', function () { setPairCode(genPairCode()); pairJustCreated = true; pairNote('ペアリングを作りました。おうちのタブレットで、おうち用リンクを おうちのタブレットで開いてください。'); });
   $('btnPairRegen').addEventListener('click', function () {
     if (!confirm('新しいコードを作り直しますか？ 今までの端末は全部つながらなくなります。')) return;
     // 旧コードのセッションを即切断する（相手にも通知してから閉じる）
@@ -1963,12 +1950,17 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
     if (role || peer) cleanupToStart();
     dataQueue = {}; persistQueue();
     setPairCode(genPairCode()); pairJustCreated = true;
-    pairNote('新しいコードにしました。ほかの端末は、新しいQRで もう一度設定してください。');
+    pairNote('新しいコードにしました。ほかの端末は、新しいリンクで もう一度設定してください。');
+  });
+  $('btnPairCopyElder').addEventListener('click', function () {
+    var url = pairUrl('elder');
+    if (navigator.clipboard && navigator.clipboard.writeText) { navigator.clipboard.writeText(url).then(function () { pairNote('おうち用リンクをコピーしました。おうちのタブレットで開いてください。'); }, function () { pairNote('コピーできませんでした。'); }); }
+    else pairNote('この端末ではコピーできません。');
   });
   $('btnPairCopy').addEventListener('click', function () {
     var url = pairUrl('');
-    if (navigator.clipboard && navigator.clipboard.writeText) { navigator.clipboard.writeText(url).then(function () { pairNote('リンクをコピーしました。'); }, function () { pairNote('コピーできませんでした。コードを手で写してください。'); }); }
-    else pairNote('この端末ではコピーできません。コードを手で写してください。');
+    if (navigator.clipboard && navigator.clipboard.writeText) { navigator.clipboard.writeText(url).then(function () { pairNote('リンクをコピーしました。'); }, function () { pairNote('コピーできませんでした。もう一度お試しください。'); }); }
+    else pairNote('この端末ではコピーできません。もう一度お試しください。');
   });
   $('btnPairJoin').addEventListener('click', function () {
     var c = normalizeCode($('pairPaste').value);
