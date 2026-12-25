@@ -307,7 +307,7 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
     <p class="big" style="text-align:center;">あなたは どなたですか？</p>
     <button id="btnStartFamily1" class="btn btn-family">とも</button>
     <button id="btnStartFamily2" class="btn btn-family2">のり</button>
-    <button id="btnStartFamily3" class="btn btn-family">連絡先3</button>
+    <button id="btnStartFamily3" class="btn btn-family">ゆう</button>
     <p class="lead" style="font-size:18px;">名前がまだ出ていないときは、下の「はじめの設定」から登録できます。</p>
     <button id="btnFamilyPickBack" class="btn btn-small">もどる</button>
   </div>
@@ -353,7 +353,7 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
       <input type="text" id="settingsName1" autocomplete="off">
       <label class="big" for="settingsName2">家族2 の名前</label>
       <input type="text" id="settingsName2" autocomplete="off">
-      <label class="big" for="settingsName3">連絡先3 の名前（任意）</label>
+      <label class="big" for="settingsName3">家族3 の名前</label>
       <input type="text" id="settingsName3" autocomplete="off">
       <p class="settings-note">おうちのタブレットは、操作なしで自動で電話に出ます。</p>
       <button id="btnSaveSettings" class="btn btn-family">ほぞんする</button>
@@ -485,7 +485,7 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
   var role = null;               // 'family' | 'elder'
   var myContact = 0;             // 家族側：自分が連絡先1か2か
   var roomCode = '';
-  var names = { 1: 'とも', 2: 'のり', 3: '' };  // 家族の表示名（既定：とも／のり、localStorage保存で変更可）
+  var names = { 1: 'とも', 2: 'のり', 3: 'ゆう' };  // 家族の表示名（既定：とも／のり／ゆう、localStorage保存で変更可）
   var homeName = 'おうち';        // おうちの表示名（設定で変更可・localStorage保存）
   var peer = null;
   var dataConns = {};            // 相手のPeerID -> データ接続（open済み）
@@ -532,9 +532,9 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
   ] } };
   function elderPeerId() { return PREFIX + roomCode + '-elder'; }
   function famPeerId(n) { return PREFIX + roomCode + '-fam' + n; }
-  function normalizeName(n, v) { v = String(v || '').trim(); if (n === 1 && (v === '' || v === 'ともよ')) return 'とも'; if (n === 2 && (v === '' || v === 'のりゆき')) return 'のり'; return v; }
-  function contactName(n) { return names[n] ? names[n] : (n === 1 ? 'とも' : n === 2 ? 'のり' : ('連絡先' + n)); }
-  function contactLabel(n) { return contactName(n) + (n === 3 && !names[n] ? '' : 'さん'); }
+  function normalizeName(n, v) { v = String(v || '').trim(); if (n === 1 && (v === '' || v === 'ともよ')) return 'とも'; if (n === 2 && (v === '' || v === 'のりゆき')) return 'のり'; if (n === 3 && v === '') return 'ゆう'; return v; }
+  function contactName(n) { return names[n] ? names[n] : (n === 1 ? 'とも' : n === 2 ? 'のり' : 'ゆう'); }
+  function contactLabel(n) { return contactName(n) + 'さん'; }
   function homeLabel() { return homeName || 'おうち'; }
 
   /* ---------- 設定の読み書き ---------- */
@@ -542,10 +542,10 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
     try {
       names[1] = normalizeName(1, String(localStorage.getItem('mimamoriName1') || '').slice(0, 10));
       names[2] = normalizeName(2, String(localStorage.getItem('mimamoriName2') || '').slice(0, 10));
-      names[3] = String(localStorage.getItem('mimamoriName3') || '').slice(0, 10);
+      names[3] = normalizeName(3, String(localStorage.getItem('mimamoriName3') || '').slice(0, 10));
       homeName = String(localStorage.getItem('mimamoriHomeName') || 'おうち').slice(0, 20);
       return localStorage.getItem('mimamoriCode') || '';
-    } catch (e) { names = { 1: 'とも', 2: 'のり', 3: '' }; homeName = 'おうち'; return ''; }
+    } catch (e) { names = { 1: 'とも', 2: 'のり', 3: 'ゆう' }; homeName = 'おうち'; return ''; }
   }
   function saveSettings(code, n1, n2, n3) {
     try {
@@ -554,14 +554,13 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
       localStorage.setItem('mimamoriName2', n2);
       localStorage.setItem('mimamoriName3', n3 || '');
     } catch (e) {}
-    names[1] = normalizeName(1, n1); names[2] = normalizeName(2, n2); names[3] = n3 || '';
+    names[1] = normalizeName(1, n1); names[2] = normalizeName(2, n2); names[3] = normalizeName(3, n3);
     if (code) { roomCode = normalizeCode(code); renderPairUI(); }
   }
   function refreshStartLabels() {
     $('btnStartFamily1').textContent = contactLabel(1);
     $('btnStartFamily2').textContent = contactLabel(2);
     $('btnStartFamily3').textContent = contactLabel(3);
-    $('btnStartFamily3').style.display = names[3] ? '' : 'none';
   }
 
   // 「おうち」の表示名を、静的な表示箇所へ反映する
@@ -1250,7 +1249,7 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
     resetAnswerButtons();
   }
 
-  /* ---------- 家族同士の映像（とも・のり同時参加） ---------- */
+  /* ---------- 家族同士の映像（とも・のり・ゆう同時参加） ---------- */
   function addPeerTile(n, stream) {
     removePeerTile(n);
     var wrap = $('familyPeerTiles'); if (!wrap) return;
@@ -2019,7 +2018,7 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
     if (paramCode && paramCode.length >= 16 && (frag.n1 || frag.n2 || frag.n3 || frag.home)) {
       if (frag.n1) names[1] = normalizeName(1, String(frag.n1).slice(0, 10));
       if (frag.n2) names[2] = normalizeName(2, String(frag.n2).slice(0, 10));
-      if (frag.n3) names[3] = String(frag.n3).slice(0, 10);
+      if (frag.n3) names[3] = normalizeName(3, String(frag.n3).slice(0, 10));
       if (frag.home) homeName = String(frag.home).slice(0, 20);
       try {
         localStorage.setItem('mimamoriName1', names[1]); localStorage.setItem('mimamoriName2', names[2]);
