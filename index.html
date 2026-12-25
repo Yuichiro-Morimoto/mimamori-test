@@ -1198,10 +1198,20 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
     return r;
   }
 
+  /* ---------- 名前の表記統一（誤変換の戻し） ---------- */
+  // 「かーくん」「のり」「とも」はこの表記で統一する（2026-12-25 本人指示）。
+  // 普通の言葉（友・共・海苔・乗り等）を壊さないよう、カタカナ・長音ゆれの戻しに限る。
+  function normalizeCaptionNames(text) {
+    return String(text || '')
+      .replace(/カーくん|かあくん|カアクン|カー君|かー君|カークン/g, 'かーくん')
+      .replace(/ノリ(さん|ちゃん|くん)/g, 'のり$1')
+      .replace(/トモ(さん|ちゃん|くん)/g, 'とも$1');
+  }
+
   /* ---------- 家族側：みんなの字幕・文字の表示（通常サイズ） ---------- */
   function showFamilyMessage(data) {
     var label = data.from ? contactLabel(data.from) : homeLabel();
-    var line = label + '：' + (data.text || '');
+    var line = label + '：' + normalizeCaptionNames(data.text || '');
     var et = $('familyElderText');
     if (data.type === 'caption' && data.final === false) {
       et.textContent = line; et.style.display = 'block'; et.classList.add('interim');
@@ -1213,6 +1223,7 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
 
   /* ---------- 高齢者側：字幕表示 ---------- */
   function showElderCaption(text, isFinal, senderLabel) {
+    text = normalizeCaptionNames(text);
     var display = senderLabel ? (senderLabel + '：' + text) : text;
     // 待受中でも大きな文字で見せる
     var lastMsg = $('elderLastMsg');
