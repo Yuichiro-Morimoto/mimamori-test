@@ -646,9 +646,11 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
     var gen = mediaGen;
     // 家族側はマイクを求めない（映像＋テキストのみ。音声は高齢者→家族の一方向）。
     // 高齢者側は音声が本命なので、映像＋音声 → 音声のみ → 映像のみ の順に試す。
+    var cam = { facingMode: 'user', width: { ideal: 1280 }, height: { ideal: 720 } };
+    var mic = { echoCancellation: true, noiseSuppression: true };
     var attempts = (role === 'family')
-      ? [{ video: true, audio: false }]
-      : [{ video: true, audio: true }, { video: false, audio: true }, { video: true, audio: false }];
+      ? [{ video: cam, audio: false }, { video: true, audio: false }]
+      : [{ video: cam, audio: mic }, { video: false, audio: mic }, { video: cam, audio: false }, { video: true, audio: true }];
     var chain = gum(attempts[0]);
     attempts.slice(1).forEach(function (c) {
       chain = chain.catch(function (e) { if (!lastMediaError) lastMediaError = (e && e.name) || ''; return gum(c); });
@@ -730,6 +732,15 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
       }
     } catch (e) {}
   }
+  document.addEventListener('pointerdown', function () {
+    if (role !== 'family') return;
+    unlockFamilyAudio();
+    var v = $('familyRemoteVideo');
+    if (v && v.srcObject && (!familyAudioCtx || familyAudioCtx.state !== 'running')) {
+      v.muted = false;
+      var p = v.play(); if (p && p.catch) p.catch(function () {});
+    }
+  });
   function stopFamilyAudio() {
     if (familyAudioSource) { try { familyAudioSource.disconnect(); } catch (e) {} familyAudioSource = null; }
   }
